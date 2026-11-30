@@ -40,12 +40,28 @@ var l10nExactPatchesJa = []staticReplacement{
 	{old: []byte(`:"Your plan"`), new: []byte(`:"現在のプラン"`)},
 	{old: []byte(`:"Running command"`), new: []byte(`:"コマンドを実行中"`)},
 	{old: []byte(`:"Exploring"`), new: []byte(`:"探索中"`)},
+	{old: []byte(`custom:"Custom Order"`), new: []byte(`custom:"カスタム順"`)},
+	{old: []byte(`custom:"Manual Order"`), new: []byte(`custom:"手動順"`)},
+	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"ワークスペースの並び替え":"プロジェクトの並び替え"`)},
+	{old: []byte(`repo:"Repo",location:"Environment",status:"Status",none:"None"`), new: []byte(`repo:"リポジトリ",location:"環境",status:"ステータス",none:"なし"`)},
+	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自動ピン留め"`)},
+	{old: []byte(`,"Decorations")`), new: []byte(`,"装飾")`)},
+	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"決定"`)},
 }
 
 const l10nSettingsNavJa = `{Account:"アカウント",General:"一般",Projects:"プロジェクト",Agents:"エージェント",Environments:"環境",Appearance:"外観",Skin:"スキン",Editor:"エディター",Tab:"Tab 補完",Notifications:"通知",Customizations:"拡張・スキル",App:"アプリ設定",Shortcuts:"ショートカット",Models:"モデル",Credentials:"認証情報",Developer:"開発者",Browser:"ブラウザ",Running:"実行中","Provide Feedback":"フィードバック","フィードバック":"フィードバック"}`
 
 var l10nPatchesJa = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
+	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"たった今":`+"`$${${2}}前`"),
+	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"ワークスペース",lowercasePlural:"ワークスペース",capitalized:"ワークスペース"}:{lowercase:"プロジェクト",lowercasePlural:"プロジェクト",capitalized:"プロジェクト"}`),
+	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`$${${1}}名をコピー`"),
+	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`$${${1}}設定`"),
+	rx("`Delete ${", "`Delete \\$\\{(\\w+\\.(?:capitalized|lowercase))\\}`", "`$${${1}}を削除`"),
+	rx("`Archive ${", "`Archive \\$\\{(\\w+\\.capitalized)\\}`", "`$${${1}}をアーカイブ`"),
+	rx("`New ${", "`New \\$\\{(\\w+\\.capitalized)\\}\\.\\.\\.`", "`新規$${${1}}...`"),
+	rx("`Remove from ${", "`Remove from \\$\\{(\\w+\\.capitalized)\\}`", "`$${${1}}から削除`"),
+	rx(`:"Pin"}`, `\?"(?:Unpin|ピン留め解除)":"Pin"\} \$\{(\w+\.capitalized)\}`, `?"ピン留め解除":"ピン留め"}: $${${1}}`),
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"実行中":"実行中":${4}?"実行済み":"実行済み"`),
 	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 件のファイル`:${2}>0?`$${${2}} 件のアーティファクト`:\"\""),
 	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`$${${2}} を探索`"+`:"探索済み"`),

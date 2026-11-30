@@ -59,6 +59,11 @@ func TestL10nPatches(t *testing.T) {
 		{"thinking for", `z.createElement(z.Fragment,null,"Thinking for ",Math.max(1,b),"s")`, `"思考 ",Math.max(1,b),"秒"`},
 		{"running/ran", `f=c?g?"Running":"running":g?"Ran":"ran"`, `f=c?g?"正在运行":"正在运行":g?"已运行":"已运行"`},
 		{"files changed", "`${u} ${u===1?\"file\":\"files\"} changed`", "`${u} 个文件已更改`"},
+		{"k8a relative time ago", `K8a=a=>{a=oF(a);return a==="now"?"just now":` + "`${a} ago`" + `}`, `K8a=a=>{a=oF(a);return a==="now"?"刚刚":` + "`${a}前`" + `}`},
+		{"project sort & custom order", `const Zyd={last_updated:"Last Updated",custom:"Custom Order"},$yd={...Zyd,custom:"Manual Order"};B=B?"Sort Workspaces":"Sort Projects";`, `custom:"自定义排序"`},
+		{"project menu dynamic labels", `c={pinLabel:h?` + "`${g?\"Unpin\":\"Pin\"} ${A.capitalized}`" + `:void 0,copyLabel:` + "`Copy ${A.capitalized} Name`" + `,settingsLabel:` + "`${A.capitalized} Settings`" + `,archiveLabel:` + "`Archive ${A.capitalized}`" + `,deleteLabel:` + "`Delete ${A.capitalized}`" + `}`, "copyLabel:`复制${A.capitalized}名称`,settingsLabel:`${A.capitalized}设置`,archiveLabel:`归档${A.capitalized}`,deleteLabel:`删除${A.capitalized}`"},
+		{"wY project noun helper", `a?{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"}:{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"}`, `{lowercase:"工作区",lowercasePlural:"工作区",capitalized:"工作区"}:{lowercase:"项目",lowercasePlural:"项目",capitalized:"项目"}`},
+		{"folder picker confirm", `w({path:S,mode:"confirm",message:` + "`The folder \\u201c${P}\\u201d does not exist. Would you like to create it?`" + `})`, "`文件夹“${P}”不存在，是否创建？`"},
 	}
 	for _, c := range cases {
 		out := string(LocalizeMainJS([]byte(c.in)))

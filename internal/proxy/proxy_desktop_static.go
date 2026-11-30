@@ -548,7 +548,29 @@ func desktopTextInterceptorJS(lang string) string {
           "Persist a correction or setup so the agent remembers it in future tasks.": "保存纠正或配置，使智能体在后续任务中记住。",
           "Run a deep-thinking, multi-perspective coding or research workflow.": "启动深度思考、多视角规划与严格验证的复杂任务工作流。",
           "Design and create a scheduled background automation.": "设计并创建后台定时自动化任务。",
-          "Manage plugins — install, enable, disable, or create plugins.": "管理插件——安装、启用、禁用或创建插件。"
+          "Manage plugins — install, enable, disable, or create plugins.": "管理插件——安装、启用、禁用或创建插件。",
+          "Copy Project Name": "复制项目名称",
+          "Copy Workspace Name": "复制工作区名称",
+          "Project Settings": "项目设置",
+          "Workspace Settings": "工作区设置",
+          "Delete Project": "删除项目",
+          "Delete Workspace": "删除工作区",
+          "Archive Project": "归档项目",
+          "Archive Workspace": "归档工作区",
+          "Pin Project": "置顶项目",
+          "Unpin Project": "取消置顶项目",
+          "Pin Workspace": "置顶工作区",
+          "Unpin Workspace": "取消置顶工作区",
+          "Custom Order": "自定义排序",
+          "Manual Order": "手动排序",
+          "Sort Projects": "项目排序",
+          "Sort Workspaces": "工作区排序",
+          "Auto Pin": "自动置顶",
+          "Decorations": "附加标记",
+          "Repo": "代码仓库",
+          "Environment": "运行环境",
+          "Status": "状态",
+          "None": "不分组"
         };
         const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
         const reQuotaGroup = /^Models within this group: (.+)$/;

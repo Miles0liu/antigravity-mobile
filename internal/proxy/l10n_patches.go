@@ -148,13 +148,38 @@ var l10nExactPatches = []staticReplacement{
 	{old: []byte(`a===K.CortexStepStatus.ERROR?"Failed to read":b?"Reading":"Read"`), new: []byte(`a===K.CortexStepStatus.ERROR?"读取失败":b?"正在读取":"已读取"`)},
 	{old: []byte(`c?"Failed to execute":b?"Executing":"Executed"`), new: []byte(`c?"执行失败":b?"正在执行":"已执行"`)},
 	{old: []byte(`if(b)return"Rejected";if(a===K.CortexStepStatus.CANCELED)return"Canceled";if(a===K.CortexStepStatus.INTERRUPTED)return"Interrupted";if(a===K.CortexStepStatus.ERROR)return"Errored"`), new: []byte(`if(b)return"已拒绝";if(a===K.CortexStepStatus.CANCELED)return"已取消";if(a===K.CortexStepStatus.INTERRUPTED)return"已中断";if(a===K.CortexStepStatus.ERROR)return"执行出错"`)},
+	// Sidebar filter/sort menu & project menu built-in labels
+	{old: []byte(`custom:"Custom Order"`), new: []byte(`custom:"自定义排序"`)},
+	{old: []byte(`custom:"Manual Order"`), new: []byte(`custom:"手动排序"`)},
+	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"工作区排序":"项目排序"`)},
+	{old: []byte(`repo:"Repo",location:"Environment",status:"Status",none:"None"`), new: []byte(`repo:"代码仓库",location:"运行环境",status:"状态",none:"不分组"`)},
+	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自动置顶"`)},
+	{old: []byte(`,"Decorations")`), new: []byte(`,"附加标记")`)},
+	// Folder picker built-in labels
+	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"确定"`)},
+	{old: []byte(`"Controls whether terminal commands require your approval before running.\n\nNote: A change to this setting will only apply to new messages sent to the agent. In-progress responses will use the previous setting value."`), new: []byte(`"控制终端命令在执行前是否需要您的确认。\n\n注意：修改此设置仅对后续发送给智能体的新消息生效，进行中的回复仍沿用旧设置。"`)},
 }
 
 const l10nSettingsNav = `{Account:"账户与计划",General:"常规",Projects:"工程项目",Agents:"智能体群",Environments:"环境",Appearance:"外观",Skin:"外观风格",Editor:"编辑器设置",Tab:"Tab 补全",Notifications:"通知",Customizations:"扩展与技能",App:"客户端偏好",Shortcuts:"快捷键",Models:"模型",Credentials:"凭据",Developer:"开发者调试",Browser:"浏览器设置",Running:"运行中","Provide Feedback":"意见反馈","意见反馈":"意见反馈"}`
 
 var l10nPatches = []l10nPatch{
-	// relative times: date-fns formatDistance suffixes ("3 hours ago" / "in 3 hours")
+	// relative times: date-fns formatDistance suffixes ("3 hours ago" / "in 3 hours") and K8a ("15 分钟 ago" / "just now")
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"后":${2}+"前"`),
+	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"刚刚":`+"`$${${2}}前`"),
+	// wY() project/workspace noun helper and dynamic project/workspace context menu labels
+	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"工作区",lowercasePlural:"工作区",capitalized:"工作区"}:{lowercase:"项目",lowercasePlural:"项目",capitalized:"项目"}`),
+	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`复制$${${1}}名称`"),
+	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`$${${1}}设置`"),
+	rx("`Delete ${", "`Delete \\$\\{(\\w+\\.(?:capitalized|lowercase))\\}`", "`删除$${${1}}`"),
+	rx("`Archive ${", "`Archive \\$\\{(\\w+\\.capitalized)\\}`", "`归档$${${1}}`"),
+	rx("`New ${", "`New \\$\\{(\\w+\\.capitalized)\\}\\.\\.\\.`", "`新建$${${1}}...`"),
+	rx("`Remove from ${", "`Remove from \\$\\{(\\w+\\.capitalized)\\}`", "`从$${${1}}中移除`"),
+	rx(`:"Pin"}`, `\?"(?:Unpin|取消置顶)":"Pin"\} \$\{(\w+\.capitalized)\}`, `?"取消置顶":"置顶"}$${${1}}`),
+	// Folder picker create-folder confirmation dialog (escaped unicode smart quotes in main.js)
+	rx(`does not exist. Would you like to create it?`, "`The folder \\\\u201c\\$\\{(\\w+)\\}\\\\u201d does not exist\\. Would you like to create it\\?`", "`文件夹“$${${1}}”不存在，是否创建？`"),
+	rx(`is a file, not a folder.`, "`Can\\\\u2019t create this path \\\\u2014 \\\\u201c\\$\\{([^}]+)\\}\\\\u201d is a file, not a folder\\.`", "`无法创建此路径——“$${${1}}”是文件而非文件夹。`"),
+	rx(`valid folder name.`, "`\\\\u201c\\$\\{(\\w+)\\}\\\\u201d isn\\\\u2019t a valid folder name\\.`", "`“$${${1}}”不是有效的文件夹名称。`"),
+	rx(`:"OK"`, `\?"(?:Creating…|创建中…)":"OK"`, `?"创建中…":"创建并选择"`),
 	// "Explored 3 files, ran 1 command" (legacy + v2.36 Sjc / Y_c / W_c / X_c)
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"正在运行":"正在运行":${4}?"已运行":"已运行"`),
 	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 个文件`:${2}>0?`$${${2}} 个产物`:\"\""),

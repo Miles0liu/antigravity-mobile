@@ -302,14 +302,39 @@
   }
 
   let lastTitleKickAt = 0;
-  function maybeKickTitleSync() {
+  let lastSeenCascadeId = "";
+  let newConvoKickTimers = [];
+
+  function maybeKickTitleSync(force) {
     if (!state.prefs.titleTranslateEnabled) return;
     const now = Date.now();
-    if (now - lastTitleKickAt < 45000) return;
+    if (!force && now - lastTitleKickAt < 18000) return;
     lastTitleKickAt = now;
-    // Desktop Web uses /connect-websocket so /api/cascades isn't hit when no mobile client is connected;
-    // a lightweight background ping ensures gateway.title_auto sees newly created Desktop conversations too.
-    fetch("/api/cascades?limit=15", { credentials: "same-origin" }).catch(() => {});
+    // Desktop Web receives updates via gRPC-Web / StreamAgentStateUpdates instead of polling
+    // GetAllCascadeTrajectories JSON; trigger the gateway RPC directly so gateway.title_auto
+    // picks up newly created Desktop conversations promptly.
+    fetch("/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1"
+      },
+      body: "{}"
+    }).catch(() => {});
+  }
+
+  function checkCascadeNavigationForTitleSync() {
+    const cid = getActiveCascadeId();
+    if (!cid || cid === lastSeenCascadeId) return;
+    lastSeenCascadeId = cid;
+    newConvoKickTimers.forEach((t) => clearTimeout(t));
+    newConvoKickTimers = [];
+    if (!state.prefs.titleTranslateEnabled) return;
+    // Antigravity generates the initial English title a few seconds after the first message;
+    // kick title sync shortly after entering a conversation so new titles translate promptly.
+    newConvoKickTimers.push(setTimeout(() => maybeKickTitleSync(true), 4500));
+    newConvoKickTimers.push(setTimeout(() => maybeKickTitleSync(true), 14000));
   }
 
   async function callTranslateAPI(sourceModule, kind, items, force) {
@@ -842,6 +867,7 @@
 
   const QL = IS_EN ? {
     title: "Model Quota",
+    titleShort: "Quota",
     refresh: "Refresh quota",
     loading: "Loading quota...",
     unavailable: "Quota unavailable",
@@ -851,6 +877,7 @@
     engineBuiltin: "Built-in"
   } : IS_JA ? {
     title: "残りクォータ",
+    titleShort: "残枠",
     refresh: "クォータを更新",
     loading: "読み込み中...",
     unavailable: "取得できません",
@@ -860,6 +887,7 @@
     engineBuiltin: "内蔵"
   } : IS_ZH_HANT ? {
     title: "模型剩餘額度",
+    titleShort: "額度",
     refresh: "重新整理額度",
     loading: "載入額度中...",
     unavailable: "暫無額度資料",
@@ -869,6 +897,7 @@
     engineBuiltin: "內建"
   } : {
     title: "模型剩余额度",
+    titleShort: "额度",
     refresh: "刷新配额",
     loading: "加载额度中...",
     unavailable: "暂无额度数据",
@@ -940,8 +969,14 @@
   function renderQuotaCard() {
     const body = document.getElementById("mgy-desktop-quota-body");
     const summary = document.getElementById("mgy-desktop-quota-summary");
+    const titleEl = document.getElementById("mgy-desktop-quota-title");
     const refreshBtn = document.getElementById("mgy-desktop-quota-refresh");
     if (!body) return;
+
+    if (titleEl) {
+      titleEl.textContent = quotaState.collapsed ? QL.titleShort : QL.title;
+      titleEl.title = QL.title;
+    }
 
     if (refreshBtn) {
       refreshBtn.style.opacity = quotaState.loading ? "0.4" : "0.72";
@@ -950,10 +985,11 @@
 
     const groups = Array.isArray(quotaState.groups) ? quotaState.groups : [];
 
-    // Compact summary in header when collapsed
+    // Compact single-line summary in header when collapsed (never wraps title or truncates percentages)
     if (summary) {
+      summary.textContent = "";
       if (quotaState.collapsed && groups.length) {
-        const parts = [];
+        const items = [];
         groups.forEach((g) => {
           const buckets = Array.isArray(g.buckets) ? g.buckets : [];
           const weekly = buckets.find((b) => String(b.window || b.bucketId || "").toLowerCase().includes("week"));
@@ -961,13 +997,31 @@
           const pick = weekly || fiveH || buckets[0];
           if (pick && typeof pick.remainingFraction === "number") {
             const pct = Math.max(0, Math.min(100, Math.round(pick.remainingFraction * 100)));
-            parts.push(`${shortGroupName(g.displayName).split(" ")[0]} ${pct}%`);
+            const label = shortGroupName(g.displayName).split(" ")[0];
+            items.push({ label: label, pct: pct });
           }
         });
-        summary.textContent = parts.join(" · ");
-        summary.style.display = parts.length ? "inline" : "none";
+        items.forEach((it, idx) => {
+          if (idx > 0) {
+            const sep = document.createElement("span");
+            sep.style.cssText = "opacity:0.45;margin:0 2px;";
+            sep.textContent = "·";
+            summary.appendChild(sep);
+          }
+          const grpSpan = document.createElement("span");
+          grpSpan.style.cssText = "display:inline-flex;align-items:center;gap:2px;white-space:nowrap;";
+          const nameEl = document.createElement("span");
+          nameEl.style.cssText = "opacity:0.72;";
+          nameEl.textContent = it.label;
+          const pctEl = document.createElement("span");
+          pctEl.style.cssText = `font-weight:600;color:${it.pct <= 15 ? "#ef4444" : (it.pct < 40 ? "#f59e0b" : "inherit")};opacity:${it.pct <= 15 ? "1" : "0.9"};`;
+          pctEl.textContent = it.pct + "%";
+          grpSpan.appendChild(nameEl);
+          grpSpan.appendChild(pctEl);
+          summary.appendChild(grpSpan);
+        });
+        summary.style.display = items.length ? "inline-flex" : "none";
       } else {
-        summary.textContent = "";
         summary.style.display = "none";
       }
     }
@@ -1093,21 +1147,23 @@
     quotaCard.style.cssText = "border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:7px 9px;background:rgba(148,163,184,0.05);display:flex;flex-direction:column;gap:6px;";
 
     const qHdr = document.createElement("div");
-    qHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+    qHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:20px;flex-wrap:nowrap;";
 
     const qTitleBtn = document.createElement("button");
     qTitleBtn.type = "button";
-    qTitleBtn.style.cssText = "display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 auto;background:transparent;border:none;padding:0;color:inherit;cursor:pointer;text-align:left;font-size:11.5px;font-weight:600;opacity:0.85;";
+    qTitleBtn.style.cssText = "display:flex;align-items:center;gap:4px;min-width:0;flex:1 1 auto;background:transparent;border:none;padding:0;color:inherit;cursor:pointer;text-align:left;font-size:11.5px;font-weight:600;opacity:0.88;white-space:nowrap;overflow:hidden;";
     const qChevron = document.createElement("span");
     qChevron.id = "mgy-desktop-quota-chevron";
-    qChevron.style.cssText = "font-size:9px;opacity:0.65;transition:transform 160ms ease;display:inline-block;";
+    qChevron.style.cssText = "flex:0 0 auto;font-size:9px;opacity:0.65;transition:transform 160ms ease;display:inline-block;";
     qChevron.textContent = "▾";
     if (quotaState.collapsed) qChevron.style.transform = "rotate(-90deg)";
     const qTitleTxt = document.createElement("span");
-    qTitleTxt.textContent = QL.title;
+    qTitleTxt.id = "mgy-desktop-quota-title";
+    qTitleTxt.style.cssText = "flex:0 0 auto;white-space:nowrap;";
+    qTitleTxt.textContent = quotaState.collapsed ? QL.titleShort : QL.title;
     const qSummary = document.createElement("span");
     qSummary.id = "mgy-desktop-quota-summary";
-    qSummary.style.cssText = "font-size:10.5px;font-weight:500;opacity:0.65;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:none;";
+    qSummary.style.cssText = "font-size:10.5px;font-weight:500;margin-left:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-items:center;font-variant-numeric:tabular-nums;display:none;";
     qTitleBtn.appendChild(qChevron);
     qTitleBtn.appendChild(qTitleTxt);
     qTitleBtn.appendChild(qSummary);
@@ -1843,16 +1899,442 @@
     loadLogs();
   }
 
+  // ---- New Project: Create New Folder Enhancement (backed by /gateway/fs/dirs & /gateway/fs/mkdir) ----
+
+  const NF = IS_EN ? {
+    btn: "New Folder",
+    pickerBtn: "+ New folder here",
+    parentLabel: "Parent folder",
+    nameLabel: "New folder name",
+    namePh: "e.g. my-new-project",
+    createAndAdd: "Create & Add",
+    createAndSelect: "Create & Select",
+    creating: "Creating...",
+    cancel: "Cancel",
+    emptyErr: "Please enter a folder name.",
+    failed: "Failed to create folder."
+  } : IS_JA ? {
+    btn: "新規フォルダ",
+    pickerBtn: "+ この場所に新規フォルダを作成",
+    parentLabel: "親ディレクトリ",
+    nameLabel: "フォルダ名",
+    namePh: "例: my-new-project",
+    createAndAdd: "作成して追加",
+    createAndSelect: "作成して選択",
+    creating: "作成中...",
+    cancel: "キャンセル",
+    emptyErr: "フォルダ名を入力してください。",
+    failed: "フォルダの作成に失敗しました。"
+  } : IS_ZH_HANT ? {
+    btn: "新建資料夾",
+    pickerBtn: "+ 在目前目錄新建資料夾",
+    parentLabel: "上級目錄",
+    nameLabel: "新資料夾名稱",
+    namePh: "例如：my-new-project",
+    createAndAdd: "建立並新增",
+    createAndSelect: "建立並選擇",
+    creating: "建立中...",
+    cancel: "取消",
+    emptyErr: "請輸入資料夾名稱。",
+    failed: "建立資料夾失敗。"
+  } : {
+    btn: "新建文件夹",
+    pickerBtn: "+ 在当前目录新建文件夹",
+    parentLabel: "上级目录",
+    nameLabel: "新文件夹名称",
+    namePh: "例如：my-new-project",
+    createAndAdd: "创建并添加",
+    createAndSelect: "创建并选择",
+    creating: "创建中...",
+    cancel: "取消",
+    emptyErr: "请输入文件夹名称。",
+    failed: "创建文件夹失败。"
+  };
+
+  let cachedFsDirs = null;
+  let autoSelectingFolder = false;
+
+  async function fetchRecommendedDirs() {
+    if (cachedFsDirs && Date.now() - cachedFsDirs.ts < 30000) return cachedFsDirs.data;
+    const res = await fetch("/gateway/fs/dirs", { credentials: "same-origin" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    cachedFsDirs = { ts: Date.now(), data: data };
+    return data;
+  }
+
+  async function createLocalFolder(parentPath, name) {
+    const res = await fetch("/gateway/fs/mkdir", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parentPath: parentPath, name: name })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      throw new Error(data.error || ("HTTP " + res.status));
+    }
+    return data.path || (parentPath.replace(/\/+$/, "") + "/" + name);
+  }
+
+  function setNativeInputValue(inputEl, val) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(inputEl, val);
+    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function findFolderPickerOverlay() {
+    const overlays = document.querySelectorAll("div");
+    for (let i = overlays.length - 1; i >= 0; i--) {
+      const el = overlays[i];
+      const cls = typeof el.className === "string" ? el.className : "";
+      if (!cls.includes("z-[5100]")) continue;
+      const inp = el.querySelector("input");
+      if (inp && !inp.closest('[data-mgy-ai-ui="1"]')) {
+        return { overlay: el, input: inp };
+      }
+    }
+    return null;
+  }
+
+  function findPickerConfirmButton(overlay) {
+    if (!overlay) return null;
+    const btns = overlay.querySelectorAll("button");
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      if (b.closest('[data-mgy-ai-ui="1"]')) continue;
+      const t = (b.textContent || "").trim();
+      if (t === "确定" || t === "確定" || t === "決定" || t === "OK") return b;
+    }
+    return null;
+  }
+
+  function selectCreatedFolderViaPicker(addBtn, createdPath) {
+    return new Promise((resolve) => {
+      autoSelectingFolder = true;
+      addBtn.click();
+      const startedAt = Date.now();
+      const poll = () => {
+        const found = findFolderPickerOverlay();
+        if (found) {
+          const confirmBtn = findPickerConfirmButton(found.overlay);
+          if (confirmBtn) {
+            found.overlay.style.opacity = "0";
+            found.overlay.style.pointerEvents = "none";
+            setNativeInputValue(found.input, createdPath);
+            setTimeout(() => {
+              confirmBtn.click();
+              setTimeout(() => {
+                autoSelectingFolder = false;
+                resolve(true);
+              }, 120);
+            }, 60);
+            return;
+          }
+        }
+        if (Date.now() - startedAt > 2600) {
+          autoSelectingFolder = false;
+          resolve(false);
+          return;
+        }
+        requestAnimationFrame(poll);
+      };
+      requestAnimationFrame(poll);
+    });
+  }
+
+  function mountNewFolderInProjectStep() {
+    const stepEl = document.querySelector('[data-testid="project-folder-selection-step"]');
+    if (!stepEl) return;
+    const addBtn = stepEl.querySelector('[data-testid="project-add-folder-button"]');
+    if (!addBtn || !addBtn.parentElement) return;
+    const btnRow = addBtn.parentElement;
+    const outerCol = btnRow.parentElement;
+    if (!outerCol) return;
+
+    const isCloud = /Add Resource|添加资源/i.test(addBtn.textContent || "");
+    const existingBtn = btnRow.querySelector('[data-mgy-new-folder-btn="1"]');
+    const existingPanel = outerCol.querySelector('[data-mgy-new-folder-panel="1"]');
+    if (isCloud) {
+      if (existingBtn) existingBtn.style.display = "none";
+      if (existingPanel) existingPanel.style.display = "none";
+      return;
+    }
+    if (existingBtn) {
+      existingBtn.style.display = "inline-flex";
+      return;
+    }
+
+    const nfBtn = document.createElement("button");
+    nfBtn.type = "button";
+    nfBtn.setAttribute("data-mgy-new-folder-btn", "1");
+    nfBtn.setAttribute("data-mgy-ai-ui", "1");
+    nfBtn.className = addBtn.className;
+    nfBtn.style.cssText = "border-left:1px solid rgba(148,163,184,0.22);display:inline-flex;align-items:center;justify-content:center;gap:6px;";
+    nfBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>${escHtml(NF.btn)}</span>`;
+
+    const panel = document.createElement("div");
+    panel.setAttribute("data-mgy-new-folder-panel", "1");
+    panel.setAttribute("data-mgy-ai-ui", "1");
+    panel.style.cssText = "display:none;flex-direction:column;gap:8px;padding:10px 12px;border-top:1px solid rgba(148,163,184,0.2);background:rgba(148,163,184,0.06);font-size:12px;";
+    panel.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div style="opacity:0.72;font-size:11px;">${escHtml(NF.parentLabel)}</div>
+        <div data-nf-chips style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+        <input data-nf-parent type="text" style="width:100%;box-sizing:border-box;padding:5px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.3);background:transparent;color:inherit;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;outline:none;" />
+      </div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div style="opacity:0.72;font-size:11px;">${escHtml(NF.nameLabel)}</div>
+        <input data-nf-name type="text" placeholder="${escHtml(NF.namePh)}" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.34);background:transparent;color:inherit;font-size:12.5px;outline:none;" />
+      </div>
+      <div data-nf-err style="display:none;color:#f87171;font-size:11.5px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:6px;">
+        <button data-nf-cancel type="button" style="padding:5px 10px;border-radius:6px;border:1px solid rgba(148,163,184,0.28);background:transparent;color:inherit;font-size:12px;cursor:pointer;">${escHtml(NF.cancel)}</button>
+        <button data-nf-submit type="button" style="padding:5px 12px;border-radius:6px;border:none;background:#2563eb;color:#ffffff;font-size:12px;font-weight:500;cursor:pointer;">${escHtml(NF.createAndAdd)}</button>
+      </div>
+    `;
+
+    const chipsEl = panel.querySelector("[data-nf-chips]");
+    const parentInp = panel.querySelector("[data-nf-parent]");
+    const nameInp = panel.querySelector("[data-nf-name]");
+    const errEl = panel.querySelector("[data-nf-err]");
+    const cancelBtn = panel.querySelector("[data-nf-cancel]");
+    const submitBtn = panel.querySelector("[data-nf-submit]");
+    let dirsLoaded = false;
+
+    const loadDirsIntoPanel = async () => {
+      if (dirsLoaded && parentInp.value.trim()) return;
+      try {
+        const d = await fetchRecommendedDirs();
+        dirsLoaded = true;
+        if (!parentInp.value.trim()) {
+          parentInp.value = d.defaultDir || d.currentPath || d.homePath || "";
+        }
+        chipsEl.textContent = "";
+        const recs = Array.isArray(d.recommendedDirs) ? d.recommendedDirs.slice(0, 4) : [];
+        recs.forEach((r) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.style.cssText = "padding:2px 7px;border-radius:999px;border:1px solid rgba(148,163,184,0.28);background:rgba(148,163,184,0.08);color:inherit;font-size:11px;cursor:pointer;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+          chip.textContent = r.displayPath || r.name || r.path;
+          chip.title = r.path;
+          chip.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            parentInp.value = r.path;
+            nameInp.focus();
+          });
+          chipsEl.appendChild(chip);
+        });
+      } catch (_) {}
+    };
+
+    const doSubmit = async () => {
+      const name = (nameInp.value || "").trim();
+      const parentPath = (parentInp.value || "").trim();
+      errEl.style.display = "none";
+      if (!name) {
+        errEl.textContent = NF.emptyErr;
+        errEl.style.display = "block";
+        nameInp.focus();
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = NF.creating;
+      try {
+        const createdPath = await createLocalFolder(parentPath, name);
+        panel.style.display = "none";
+        nameInp.value = "";
+        await selectCreatedFolderViaPicker(addBtn, createdPath);
+      } catch (err) {
+        errEl.textContent = (err && err.message) || NF.failed;
+        errEl.style.display = "block";
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = NF.createAndAdd;
+      }
+    };
+
+    nfBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const open = panel.style.display === "flex";
+      panel.style.display = open ? "none" : "flex";
+      errEl.style.display = "none";
+      if (!open) {
+        loadDirsIntoPanel();
+        setTimeout(() => nameInp.focus(), 40);
+      }
+    });
+    cancelBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      panel.style.display = "none";
+      errEl.style.display = "none";
+    });
+    submitBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      doSubmit();
+    });
+    nameInp.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        doSubmit();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        panel.style.display = "none";
+      }
+    });
+    parentInp.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        nameInp.focus();
+      }
+    });
+
+    btnRow.appendChild(nfBtn);
+    outerCol.appendChild(panel);
+  }
+
+  function mountNewFolderInInteractivePicker() {
+    if (autoSelectingFolder) return;
+    const found = findFolderPickerOverlay();
+    if (!found) return;
+    const { overlay, input } = found;
+    if (overlay.querySelector('[data-mgy-picker-nf="1"]')) return;
+    const headerRow = input.closest("div.flex") || input.parentElement;
+    if (!headerRow || !headerRow.parentElement) return;
+
+    const strip = document.createElement("div");
+    strip.setAttribute("data-mgy-picker-nf", "1");
+    strip.setAttribute("data-mgy-ai-ui", "1");
+    strip.style.cssText = "display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.18);background:rgba(148,163,184,0.05);font-size:12px;";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.style.cssText = "background:transparent;border:none;color:#60a5fa;cursor:pointer;font-size:12px;padding:2px 4px;display:inline-flex;align-items:center;gap:4px;";
+    openBtn.textContent = NF.pickerBtn;
+
+    const formWrap = document.createElement("div");
+    formWrap.style.cssText = "display:none;align-items:center;gap:6px;width:100%;";
+    const nameInp = document.createElement("input");
+    nameInp.type = "text";
+    nameInp.placeholder = NF.namePh;
+    nameInp.style.cssText = "flex:1 1 auto;min-width:0;padding:4px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.32);background:transparent;color:inherit;font-size:12px;outline:none;";
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.style.cssText = "flex:0 0 auto;padding:4px 10px;border-radius:6px;border:none;background:#2563eb;color:#fff;font-size:11.5px;font-weight:500;cursor:pointer;";
+    okBtn.textContent = NF.createAndSelect;
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.style.cssText = "flex:0 0 auto;padding:4px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.28);background:transparent;color:inherit;font-size:11.5px;cursor:pointer;";
+    cancelBtn.textContent = NF.cancel;
+    const errSpan = document.createElement("span");
+    errSpan.style.cssText = "display:none;color:#f87171;font-size:11px;white-space:nowrap;";
+
+    formWrap.appendChild(nameInp);
+    formWrap.appendChild(okBtn);
+    formWrap.appendChild(cancelBtn);
+    formWrap.appendChild(errSpan);
+
+    const doPickerCreate = async () => {
+      const name = (nameInp.value || "").trim();
+      errSpan.style.display = "none";
+      if (!name) {
+        errSpan.textContent = NF.emptyErr;
+        errSpan.style.display = "inline";
+        nameInp.focus();
+        return;
+      }
+      const rawCur = (input.value || "").trim();
+      let parentPath = rawCur;
+      okBtn.disabled = true;
+      okBtn.textContent = NF.creating;
+      try {
+        let createdPath;
+        try {
+          createdPath = await createLocalFolder(parentPath, name);
+        } catch (firstErr) {
+          const lastSlash = Math.max(parentPath.lastIndexOf("/"), parentPath.lastIndexOf("\\"));
+          if (lastSlash > 0 && !parentPath.endsWith("/") && !parentPath.endsWith("\\")) {
+            createdPath = await createLocalFolder(parentPath.slice(0, lastSlash), name);
+          } else {
+            throw firstErr;
+          }
+        }
+        setNativeInputValue(input, createdPath);
+        const confirmBtn = findPickerConfirmButton(overlay);
+        if (confirmBtn) {
+          setTimeout(() => confirmBtn.click(), 60);
+        }
+      } catch (err) {
+        errSpan.textContent = (err && err.message) || NF.failed;
+        errSpan.style.display = "inline";
+      } finally {
+        okBtn.disabled = false;
+        okBtn.textContent = NF.createAndSelect;
+      }
+    };
+
+    openBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openBtn.style.display = "none";
+      formWrap.style.display = "flex";
+      setTimeout(() => nameInp.focus(), 20);
+    });
+    cancelBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      formWrap.style.display = "none";
+      openBtn.style.display = "inline-flex";
+      errSpan.style.display = "none";
+    });
+    okBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      doPickerCreate();
+    });
+    nameInp.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        doPickerCreate();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        formWrap.style.display = "none";
+        openBtn.style.display = "inline-flex";
+      }
+    });
+
+    strip.appendChild(openBtn);
+    strip.appendChild(formWrap);
+    headerRow.parentElement.insertBefore(strip, headerRow.nextSibling);
+  }
+
+  function mountNewFolderEnhancements() {
+    mountNewFolderInProjectStep();
+    mountNewFolderInInteractivePicker();
+  }
+
   // ---- Boot & Observers ----
 
   function start() {
     loadPrefs();
     mountFooterButton();
+    mountNewFolderEnhancements();
+    checkCascadeNavigationForTitleSync();
 
     const obs = new MutationObserver((mutations) => {
       if (!document.getElementById("mgy-desktop-sidebar-extras")) {
         mountFooterButton();
       }
+      mountNewFolderEnhancements();
+      checkCascadeNavigationForTitleSync();
       for (let i = 0; i < mutations.length; i++) {
         const t = mutations[i].target;
         if (t && t.nodeType === 3) {
@@ -1918,14 +2400,15 @@
     // Periodically refresh title auto-translate hook & quota bar when tab is visible
     setInterval(() => {
       if (document.visibilityState === "visible") {
-        maybeKickTitleSync();
+        checkCascadeNavigationForTitleSync();
+        maybeKickTitleSync(false);
         if (Date.now() - quotaState.lastFetchedAt > 180000) {
           fetchQuotaSummary(false);
         } else {
           renderQuotaCard();
         }
       }
-    }, 60000);
+    }, 25000);
   }
 
   if (document.readyState === "loading") {

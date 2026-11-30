@@ -41,12 +41,28 @@ var l10nExactPatchesZhHant = []staticReplacement{
 	{old: []byte(`:"Your plan"`), new: []byte(`:"目前方案"`)},
 	{old: []byte(`:"Running command"`), new: []byte(`:"正在執行指令"`)},
 	{old: []byte(`:"Exploring"`), new: []byte(`:"正在探索"`)},
+	{old: []byte(`custom:"Custom Order"`), new: []byte(`custom:"自訂排序"`)},
+	{old: []byte(`custom:"Manual Order"`), new: []byte(`custom:"手動排序"`)},
+	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"工作區排序":"專案排序"`)},
+	{old: []byte(`repo:"Repo",location:"Environment",status:"Status",none:"None"`), new: []byte(`repo:"程式碼倉庫",location:"執行環境",status:"狀態",none:"不分組"`)},
+	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自動釘選"`)},
+	{old: []byte(`,"Decorations")`), new: []byte(`,"附加標記")`)},
+	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"確定"`)},
 }
 
 const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Projects:"專案",Agents:"代理群",Environments:"環境",Appearance:"外觀",Skin:"介面風格",Editor:"編輯器",Tab:"Tab 補全",Notifications:"通知",Customizations:"擴充與技能",App:"應用程式設定",Shortcuts:"快捷鍵",Models:"模型",Credentials:"憑證",Developer:"開發者",Browser:"瀏覽器",Running:"執行中","Provide Feedback":"意見回饋","意見回饋":"意見回饋"}`
 
 var l10nPatchesZhHant = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
+	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"剛剛":`+"`$${${2}}前`"),
+	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"工作區",lowercasePlural:"工作區",capitalized:"工作區"}:{lowercase:"專案",lowercasePlural:"專案",capitalized:"專案"}`),
+	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`複製$${${1}}名稱`"),
+	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`$${${1}}設定`"),
+	rx("`Delete ${", "`Delete \\$\\{(\\w+\\.(?:capitalized|lowercase))\\}`", "`刪除$${${1}}`"),
+	rx("`Archive ${", "`Archive \\$\\{(\\w+\\.capitalized)\\}`", "`封存$${${1}}`"),
+	rx("`New ${", "`New \\$\\{(\\w+\\.capitalized)\\}\\.\\.\\.`", "`新增$${${1}}...`"),
+	rx("`Remove from ${", "`Remove from \\$\\{(\\w+\\.capitalized)\\}`", "`從$${${1}}中移除`"),
+	rx(`:"Pin"}`, `\?"(?:Unpin|取消釘選)":"Pin"\} \$\{(\w+\.capitalized)\}`, `?"取消釘選":"釘選"}$${${1}}`),
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"執行中":"執行中":${4}?"已執行":"已執行"`),
 	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 個檔案`:${2}>0?`$${${2}} 份成品`:\"\""),
 	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`已探索 $${${2}}`"+`:"已探索"`),
