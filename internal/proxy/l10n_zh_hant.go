@@ -55,6 +55,9 @@ const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Projects:"專�
 var l10nPatchesZhHant = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
 	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"剛剛":`+"`$${${2}}前`"),
+	rx(`{startedAtMs:`, `([a-zA-Z0-9_$]+)=\(\{startedAtMs:(\w+)\}\)=>\{var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(\(\)=>Date\.now\(\)\);(\w+)\(\(\)=>\w+\(Date\.now\(\)\),1E3\);`, `${1}=({startedAtMs:${2}})=>{var _sn=()=>window.__mgyServerNow?window.__mgyServerNow():Date.now(),_m0=(0,${5}.useRef)(_sn()),[${3},${4}]=(0,${5}.useState)(_sn);${6}(()=>${4}(_sn()),1E3);${2}=Math.min(${2},_m0.current);`),
+	rx(`h ${`, `return (\w+)>0\?`+"`\\$\\{\\w+\\}h \\$\\{(\\w+)\\}m \\$\\{(\\w+)\\}s`:"+`\w+>0\?`+"`\\$\\{\\w+\\}m \\$\\{\\w+\\}s`:`\\$\\{\\w+\\}s`", `return ${1}>0?`+"`$${${1}}時$${${2}}分$${${3}}秒`:${2}>0?`$${${2}}分$${${3}}秒`:`$${${3}}秒`"),
+	rx(`viewableAt;`, `(\w+)\(Math\.floor\(\(Date\.now\(\)-(\w+)\)/1E3\)\)`, `${1}(Math.floor(((window.__mgyServerNow?window.__mgyServerNow():Date.now())-${2})/1E3))`),
 	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"工作區",lowercasePlural:"工作區",capitalized:"工作區"}:{lowercase:"專案",lowercasePlural:"專案",capitalized:"專案"}`),
 	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`複製$${${1}}名稱`"),
 	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`$${${1}}設定`"),

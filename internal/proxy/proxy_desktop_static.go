@@ -1114,6 +1114,13 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <meta name="theme-color" content="#0f172a" />
     <script src="/js/e2ee.js?v=3"></script>
     <script>
+      // Sync remote browser clock offset against this gateway host so live elapsed timers (0s / Thinking for Ns) never freeze when client/server clocks differ.
+      (() => {
+        const srvMs = ` + strconv.FormatInt(time.Now().UnixMilli(), 10) + `;
+        const diff = srvMs - Date.now();
+        window.__MGY_CLOCK_OFFSET_MS__ = Math.abs(diff) > 1500 ? diff : 0;
+        window.__mgyServerNow = function() { return Date.now() + (window.__MGY_CLOCK_OFFSET_MS__ || 0); };
+      })();
       // Ensure csrfToken cookie is present even when HTML was decrypted inside E2EE RPC (where Set-Cookie is stripped)
       (() => {
         try {

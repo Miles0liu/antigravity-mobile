@@ -276,8 +276,19 @@
 
   async function loadPrefs() {
     try {
+      const t0 = Date.now();
       const res = await fetch("/gateway/ai-assist/prefs", { credentials: "same-origin" });
       if (!res.ok) return;
+      const dateHdr = res.headers.get("Date");
+      if (dateHdr) {
+        const srvMs = Date.parse(dateHdr);
+        const now = Date.now();
+        if (Number.isFinite(srvMs)) {
+          const halfRtt = Math.min(2000, Math.max(0, (now - t0) / 2));
+          const diff = (srvMs + halfRtt) - now;
+          window.__MGY_CLOCK_OFFSET_MS__ = Math.abs(diff) > 1500 ? Math.round(diff) : 0;
+        }
+      }
       const data = await res.json();
       applyStatusPayload(data);
       state.loaded = true;
@@ -690,26 +701,28 @@
       }, 80);
     }
 
-    // 2. Actively-streaming tail paragraph settles briefly (600ms) before translating
+    // 2. Actively-streaming tail paragraph translates on a steady throttle (~950ms) so continuous token
+    //    streaming never starves translation indefinitely while avoiding per-token API churn.
     if (isStreaming && paragraphs.length > 0) {
       const tailIdx = paragraphs.length - 1;
       const tailText = paragraphs[tailIdx];
-      if (needsTranslation(tailText, lang)) {
+      if (tailText.length >= 24 && needsTranslation(tailText, lang)) {
         const tailCk = getCacheKey("thought", lang, tailText);
         if (!state.cache.has(tailCk) && !st.inFlightSet.has(tailCk) && Date.now() >= (state.failedUntil.get(tailCk) || 0)) {
-          if (st.tailTimer) clearTimeout(st.tailTimer);
-          st.tailTimer = setTimeout(() => {
-            st.tailTimer = null;
-            if (!panelEl.isConnected || document.visibilityState !== "visible" || st.userToggledOriginal) return;
-            const latestParas = extractThoughtParagraphs(sourceRoot);
-            if (!latestParas.length) return;
-            const latestIdx = latestParas.length - 1;
-            const latestText = latestParas[latestIdx];
-            if (!needsTranslation(latestText, lang)) return;
-            const latestCk = getCacheKey("thought", lang, latestText);
-            if (state.cache.has(latestCk) || st.inFlightSet.has(latestCk)) return;
-            triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, [{ idx: latestIdx, text: latestText, ck: latestCk }], "desktop.thought_expand");
-          }, 600);
+          if (!st.tailTimer) {
+            st.tailTimer = setTimeout(() => {
+              st.tailTimer = null;
+              if (!panelEl.isConnected || document.visibilityState !== "visible" || st.userToggledOriginal) return;
+              const latestParas = extractThoughtParagraphs(sourceRoot);
+              if (!latestParas.length) return;
+              const latestIdx = latestParas.length - 1;
+              const latestText = latestParas[latestIdx];
+              if (!needsTranslation(latestText, lang)) return;
+              const latestCk = getCacheKey("thought", lang, latestText);
+              if (state.cache.has(latestCk) || st.inFlightSet.has(latestCk)) return;
+              triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, [{ idx: latestIdx, text: latestText, ck: latestCk }], "desktop.thought_expand");
+            }, 950);
+          }
         }
       }
     }
@@ -825,11 +838,12 @@
         });
       }
 
-      // 3. Tool group collapsible summary header ONLY (never expanded tool outputs!)
+      // 3. Tool group collapsible summary header ONLY (never expanded tool outputs or live elapsed timer!)
       if (state.prefs.stepDetailTranslateEnabled) {
         root.querySelectorAll('[data-testid="tool-group-collapsible"]').forEach((btn) => {
           if (!isElementNearViewport(btn)) return;
           collectLeafTextNodes(btn).forEach((tn) => {
+            if (tn.parentElement && tn.parentElement.closest('[data-testid="tool-group-elapsed"]')) return;
             queueInlineTextNode(tn, "desktop.tool_group", "tool_title");
           });
         });
@@ -947,7 +961,8 @@
     if (!resetTimeIso) return "";
     const ts = Date.parse(resetTimeIso);
     if (!Number.isFinite(ts)) return "";
-    const diffSec = Math.max(0, Math.floor((ts - Date.now()) / 1000));
+    const nowMs = window.__mgyServerNow ? window.__mgyServerNow() : Date.now();
+    const diffSec = Math.max(0, Math.floor((ts - nowMs) / 1000));
     if (diffSec < 60) return "";
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
