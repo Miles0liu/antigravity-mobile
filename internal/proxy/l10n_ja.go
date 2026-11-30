@@ -1,6 +1,9 @@
 package proxy
 
-import "bytes"
+import (
+	"bytes"
+	"regexp"
+)
 
 // Japanese localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n.go so Japanese browser users
@@ -28,20 +31,44 @@ var l10nExactPatchesJa = []staticReplacement{
 		new: []byte(`files:["件のファイル","件のファイル"],folders:["件のフォルダ","件のフォルダ"],edits:["件のファイル","件のファイル"],searches:["回の検索","回の検索"],terminal:["件のコマンド","件のコマンド"],tasks:["件のタスク","件のタスク"],web:["ページ","ページ"],browser:["件のブラウザ","件のブラウザ"],images:["枚の画像","枚の画像"],actions:["件の操作","件の操作"],artifacts:["件のアーティファクト","件のアーティファクト"]`)},
 	{old: []byte(`===1?"command":"commands"`), new: []byte(`===1?"件のコマンド":"件のコマンド"`)},
 	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"最大"}`)},
+	{old: []byte(`return"Narrow";case 3:return"Wide";case 4:return"Fill";default:return"Default"`), new: []byte(`return"狭い";case 3:return"広い";case 4:return"最大幅";default:return"標準"`)},
 	{old: []byte(`return"Narrow";case 3:return"Wide";default:return"Default"`), new: []byte(`return"狭い";case 3:return"広い";default:return"標準"`)},
+	{old: []byte(`case 2:return"Wide";case 3:return"Fill";default:return"Default"`), new: []byte(`case 2:return"広い";case 3:return"最大幅";default:return"標準"`)},
 	{old: []byte("`Resets in ${"), new: []byte("`リセットまで ${")},
 	{old: []byte(`a.length," projects"`), new: []byte(`a.length," 件のプロジェクト"`)},
 	{old: []byte("`System default (${"), new: []byte("`システム既定 (${")},
+	{old: []byte(`:"Your plan"`), new: []byte(`:"現在のプラン"`)},
+	{old: []byte(`:"Running command"`), new: []byte(`:"コマンドを実行中"`)},
+	{old: []byte(`:"Exploring"`), new: []byte(`:"探索中"`)},
 }
 
-const l10nSettingsNavJa = `{Account:"アカウント",General:"一般",Appearance:"外観",Skin:"スキン",Editor:"エディター",Tab:"Tab 補完",Notifications:"通知",Customizations:"拡張・スキル",App:"アプリ設定",Shortcuts:"ショートカット",Models:"モデル",Developer:"開発者",Browser:"ブラウザ","Provide Feedback":"フィードバック","フィードバック":"フィードバック"}`
+const l10nSettingsNavJa = `{Account:"アカウント",General:"一般",Projects:"プロジェクト",Agents:"エージェント",Environments:"環境",Appearance:"外観",Skin:"スキン",Editor:"エディター",Tab:"Tab 補完",Notifications:"通知",Customizations:"拡張・スキル",App:"アプリ設定",Shortcuts:"ショートカット",Models:"モデル",Credentials:"認証情報",Developer:"開発者",Browser:"ブラウザ",Running:"実行中","Provide Feedback":"フィードバック","フィードバック":"フィードバック"}`
 
 var l10nPatchesJa = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"実行中":"実行中":${4}?"実行済み":"実行済み"`),
-	rx(`.label]`, `(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)\)\{return )(\w+)\.get\(\w+\)\?\?\w+\}`, `${1}`+l10nSettingsNavJa+`[${2}]??${3}.get(${2})??${2}}`),
+	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 件のファイル`:${2}>0?`$${${2}} 件のアーティファクト`:\"\""),
+	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`$${${2}} を探索`"+`:"探索済み"`),
+	rx(`?"Ran":"ran"`, "`\\$\\{\\w+\\.length===0\\?\"Ran\":\"ran\"\\} \\$\\{(\\w+)\\.length===1\\?(?:\"command\":\"commands\"|\"件のコマンド\":\"件のコマンド\")\\}`", "`$${${1}.length} 件のコマンドを実行`"),
+	rx(`?"Edited":"edited"`, "`\\$\\{\\w+\\.length===0\\?\"Edited\":\"edited\"\\} \\$\\{(\\w+)\\}`", "`$${${1}} を編集`"),
+	tpl("Editing {}", "{1} を編集中"),
+	tpl("Reading {}", "{1} を読み込み中"),
+	tpl("Listing {}", "{1} を一覧表示中"),
+	tpl("Searching {}", "{1} を検索中"),
+	{
+		anchor: `.label]`,
+		re:     regexp.MustCompile(`(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)(?:,\{[^}]*\}=?\{?\}?)?\)\{return (?:[^:]*:)?)(\w+)\.get\(\w+\)\?\?\w+\}`),
+		repl:   `${1}` + l10nSettingsNavJa + `[${2}]??${3}.get(${2})??${2}}`,
+		window: 260,
+	},
 	rx(`"file":"files"} changed`, `(\$\{\w+\}) \$\{\w+===1\?"file":"files"\} changed`, `${1} 件のファイルを変更`),
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1},"秒"`),
+
+	tpl("Your plan: {}", "現在のプラン：{1}"),
+	tpl("Available AI credits: {}", "利用可能な AI クレジット：{1}"),
+	tpl("Thinking for {}s", "{1} 秒間思考中"),
+	tpl("Show {} More", "さらに {1} 件を表示"),
+	tpl("{} (Archived)", "{1}（アーカイブ済み）"),
 
 	tpl("Thought for {}s", "{1} 秒間思考しました"),
 	tpl("Worked for {}", "{1} 作業しました"),

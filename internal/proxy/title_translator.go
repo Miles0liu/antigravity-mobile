@@ -901,11 +901,15 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 		}
 	}
 
+	var samples []TranslationLogSample
 	for i, c := range candidates {
 		newTitle, ok := results[i]
 		if !ok || !isTranslationAcceptable(c.SourceTitle, newTitle, targetLang) {
 			p.markTitleBackoff(c.CascadeID)
 			failed++
+			if len(samples) < translationLogMaxSamples {
+				samples = append(samples, TranslationLogSample{Source: c.SourceTitle})
+			}
 			continue
 		}
 		applied, err := p.applyTranslatedTitle(ctx, c, newTitle)
@@ -915,12 +919,44 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 			if firstErr == nil {
 				firstErr = err
 			}
+			if len(samples) < translationLogMaxSamples {
+				samples = append(samples, TranslationLogSample{Source: c.SourceTitle})
+			}
 			continue
 		}
 		if applied {
 			translated++
+			if len(samples) < translationLogMaxSamples {
+				samples = append(samples, TranslationLogSample{Source: c.SourceTitle, Translated: newTitle})
+			}
 		}
 	}
+	engMode, prov, mdl := p.activeAIAssistEngineLogMeta(primaryModel)
+	logStatus := "ok"
+	errStr := ""
+	if translated == 0 && failed > 0 {
+		logStatus = "error"
+		if firstErr != nil {
+			errStr = firstErr.Error()
+		} else {
+			errStr = "title translation failed or rejected"
+		}
+	}
+	p.recordTranslationLog(TranslationLogEntry{
+		Client:     "gateway",
+		Module:     "gateway.title_auto",
+		Category:   "title",
+		Kind:       "title",
+		TargetLang: targetLang,
+		EngineMode: engMode,
+		Provider:   prov,
+		Model:      mdl,
+		Status:     logStatus,
+		Requested:  len(candidates),
+		Translated: translated,
+		Error:      errStr,
+		Samples:    samples,
+	})
 	slog.Info("[TitleTranslate] Auto-translate batch processed",
 		"model", primaryModel.ID, "target_lang", targetLang,
 		"candidates", len(candidates), "translated", translated, "failed", failed, "retried", len(retryIndices))

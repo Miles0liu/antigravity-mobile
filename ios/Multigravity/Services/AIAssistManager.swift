@@ -825,7 +825,9 @@ public final class AIAssistManager {
     /// Hits local SHA-256 memory cache first and chunks uncached items safely within gateway payload caps.
     public func translateStepDetailsOnDemand(
         items: [(id: String, kind: String, text: String)],
-        force: Bool = false
+        force: Bool = false,
+        sourceModule: String? = nil,
+        cascadeId: String? = nil
     ) async -> [String: String] {
         guard isStepDetailTranslateActive else { return [:] }
 
@@ -877,11 +879,18 @@ public final class AIAssistManager {
                 keyByItemID[entry.id] = entry.cacheKey
                 return ["id": entry.id, "kind": entry.kind, "text": entry.text]
             }
-            let payload: [String: Any] = [
+            var payload: [String: Any] = [
                 "items": reqItems,
                 "targetLang": deviceLanguage.bcp47Tag,
-                "force": force
+                "force": force,
+                "client": "ios"
             ]
+            if let sourceModule, !sourceModule.isEmpty {
+                payload["sourceModule"] = sourceModule
+            }
+            if let cascadeId, !cascadeId.isEmpty {
+                payload["cascadeId"] = cascadeId
+            }
             guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { continue }
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = bodyData

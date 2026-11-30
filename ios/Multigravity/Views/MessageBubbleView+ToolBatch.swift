@@ -502,6 +502,7 @@ public struct DesktopToolTimelineListView: View {
     public let isParentExpanded: Bool
 
     @State private var translatedToolTitles: [String: String] = [:]
+    @State private var inFlightToolTitles: Set<String> = []
     @State private var toolTranslateTask: Task<Void, Never>? = nil
 
     public init(
@@ -635,6 +636,7 @@ public struct DesktopToolTimelineListView: View {
                   AIAssistManager.needsStepDetailTranslation(clean),
                   assist.cachedStepDetailTranslation(kind: "tool_title", text: clean) == nil,
                   translatedToolTitles[clean] == nil,
+                  !inFlightToolTitles.contains(clean),
                   seen.insert(clean).inserted else {
                 continue
             }
@@ -644,17 +646,31 @@ public struct DesktopToolTimelineListView: View {
 
         toolTranslateTask?.cancel()
         toolTranslateTask = Task { @MainActor in
-            // 轻微防抖 280ms 合并同一轮连续刷新的多个工具摘要，避免逐条发请求
+            // 轻微防抖 280ms 合并同一轮连续刷新的多个工具摘要，绝不取消已发出的 HTTP 请求
             try? await Task.sleep(nanoseconds: 280_000_000)
             guard !Task.isCancelled, isParentExpanded else { return }
-            let batch = uniqueTitles.enumerated().map { idx, t in
+            let toTranslate = uniqueTitles.filter {
+                translatedToolTitles[$0] == nil &&
+                !inFlightToolTitles.contains($0) &&
+                assist.cachedStepDetailTranslation(kind: "tool_title", text: $0) == nil
+            }
+            guard !toTranslate.isEmpty else { return }
+            inFlightToolTitles.formUnion(toTranslate)
+            let batch = toTranslate.enumerated().map { idx, t in
                 (id: "tt_\(idx)", kind: "tool_title", text: t)
             }
-            let map = await assist.translateStepDetailsOnDemand(items: batch, force: false)
-            guard !Task.isCancelled, !map.isEmpty else { return }
-            for (idx, orig) in uniqueTitles.enumerated() {
-                if let tr = map["tt_\(idx)"] {
-                    translatedToolTitles[orig] = tr
+            Task { @MainActor in
+                defer { inFlightToolTitles.subtract(toTranslate) }
+                let map = await assist.translateStepDetailsOnDemand(
+                    items: batch,
+                    force: false,
+                    sourceModule: "ios.tool_title_expand"
+                )
+                guard !map.isEmpty else { return }
+                for (idx, orig) in toTranslate.enumerated() {
+                    if let tr = map["tt_\(idx)"] {
+                        translatedToolTitles[orig] = tr
+                    }
                 }
             }
         }
@@ -907,7 +923,11 @@ private struct DesktopThinkingStepRowView: View {
             let items = batch.enumerated().map { idx, p in
                 (id: "sp_\(idx)", kind: "thought", text: p)
             }
-            let res = await assist.translateStepDetailsOnDemand(items: items, force: forceManual)
+            let res = await assist.translateStepDetailsOnDemand(
+                items: items,
+                force: forceManual,
+                sourceModule: forceManual ? "ios.thought_manual" : "ios.thought_expand"
+            )
             guard !Task.isCancelled else { return }
             if !res.isEmpty {
                 if forceManual { showOriginal = false }
@@ -958,7 +978,11 @@ private struct DesktopThinkingStepRowView: View {
                 let items = uncachedTail.enumerated().map { idx, p in
                     (id: "tp_\(idx)", kind: "thought", text: p)
                 }
-                let res = await assist.translateStepDetailsOnDemand(items: items, force: false)
+                let res = await assist.translateStepDetailsOnDemand(
+                    items: items,
+                    force: false,
+                    sourceModule: "ios.thought_expand"
+                )
                 guard !Task.isCancelled else { return }
                 for (idx, p) in uncachedTail.enumerated() {
                     if let tr = res["tp_\(idx)"] {
@@ -989,7 +1013,11 @@ private struct DesktopThinkingStepRowView: View {
             let items = uncached.enumerated().map { idx, p in
                 (id: "p_\(idx)", kind: "thought", text: p)
             }
-            let res = await assist.translateStepDetailsOnDemand(items: items, force: forceManual)
+            let res = await assist.translateStepDetailsOnDemand(
+                items: items,
+                force: forceManual,
+                sourceModule: forceManual ? "ios.thought_manual" : "ios.thought_expand"
+            )
             guard !Task.isCancelled else { return }
             if !res.isEmpty {
                 showOriginal = false

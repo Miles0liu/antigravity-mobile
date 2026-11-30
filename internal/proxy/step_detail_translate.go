@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -41,9 +40,12 @@ type AIAssistTranslateItem struct {
 }
 
 type AIAssistTranslateRequest struct {
-	Items      []AIAssistTranslateItem `json:"items"`
-	TargetLang string                  `json:"targetLang,omitempty"`
-	Force      bool                    `json:"force,omitempty"`
+	Items        []AIAssistTranslateItem `json:"items"`
+	TargetLang   string                  `json:"targetLang,omitempty"`
+	Force        bool                    `json:"force,omitempty"`
+	Client       string                  `json:"client,omitempty"`       // "desktop" | "web" | "ios" | "android"
+	SourceModule string                  `json:"sourceModule,omitempty"` // e.g. "desktop.thought_expand", "ios.tool_title_expand"
+	CascadeID    string                  `json:"cascadeId,omitempty"`
 }
 
 type AIAssistTranslateResponse struct {
@@ -429,6 +431,27 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	startedAt := time.Now()
+	clientTag := inferClientFromRequest(r, req.Client)
+	sourceModule := strings.TrimSpace(req.SourceModule)
+	if sourceModule == "" {
+		sourceModule = clientTag + ".step_detail"
+	}
+
+	kindSet := make(map[string]struct{})
+	var kinds []string
+	for _, it := range req.Items {
+		k := strings.ToLower(strings.TrimSpace(it.Kind))
+		if k == "" {
+			k = "thought"
+		}
+		if _, exists := kindSet[k]; !exists {
+			kindSet[k] = struct{}{}
+			kinds = append(kinds, k)
+		}
+	}
+	kindSummary := strings.Join(kinds, ",")
+
 	result := AIAssistTranslateResponse{
 		Translations: make(map[string]string),
 	}
@@ -439,9 +462,35 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	prefs := p.AIAssistPrefs()
-	// Strict server-side gate: when the feature is disabled, perform zero model calls.
-	// req.Force only bypasses temporary failBackoff when the feature is enabled.
-	if !prefs.StepDetailTranslateEnabled {
+	logCategory := "step_detail"
+	featureEnabled := prefs.StepDetailTranslateEnabled
+	disabledReason := "stepDetailTranslateEnabled=false"
+	switch kindSummary {
+	case "step_plan":
+		logCategory = "step_plan"
+		featureEnabled = prefs.StepPlanTranslateEnabled
+		disabledReason = "stepPlanTranslateEnabled=false"
+	case "focus":
+		logCategory = "focus"
+		featureEnabled = prefs.FocusTranslateEnabled
+		disabledReason = "focusTranslateEnabled=false"
+	}
+	// Strict server-side gate: when the feature is disabled, perform zero model calls
+	// (req.Force only bypasses failBackoff, except explicit settings connectivity probes).
+	isSettingsTest := sourceModule == "desktop.settings_test" || sourceModule == "web.settings_test" || sourceModule == "ios.settings_test"
+	if !featureEnabled && !(req.Force && isSettingsTest) {
+		p.recordTranslationLog(TranslationLogEntry{
+			Client:     clientTag,
+			Module:     sourceModule,
+			Category:   logCategory,
+			Kind:       kindSummary,
+			CascadeID:  req.CascadeID,
+			TargetLang: strings.TrimSpace(req.TargetLang),
+			Status:     "skipped",
+			Requested:  len(req.Items),
+			DurationMs: time.Since(startedAt).Milliseconds(),
+			Error:      disabledReason,
+		})
 		writeJSONOK(w, result)
 		return
 	}
@@ -454,19 +503,25 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	result.TargetLang = targetLang
 
 	type pendingSlot struct {
-		cacheKey string
-		text     string
-		itemIDs  []string
+		cacheKey     string
+		liveCacheKey string // optional cross-cache key in p.liveTextTranslator (step_plan / focus / tool_title)
+		text         string
+		itemIDs      []string
 	}
 
 	sd := &p.stepDetailTranslator
+	lt := &p.liveTextTranslator
 	var pending []pendingSlot
 	pendingByKey := make(map[string]int)
 	var waitChans []chan struct{}
 	var waitItems []struct {
-		id       string
-		cacheKey string
+		id           string
+		cacheKey     string
+		liveCacheKey string
+		source       string
 	}
+	cacheHits := 0
+	var cacheSamples []TranslationLogSample
 
 	totalUncachedRunes := 0
 	limit := len(req.Items)
@@ -476,6 +531,8 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 
 	sd.mu.Lock()
 	sd.ensureLoadedLocked()
+	lt.mu.Lock()
+	lt.ensureLoadedLocked()
 	now := time.Now()
 	for idx := 0; idx < limit; idx++ {
 		item := req.Items[idx]
@@ -487,10 +544,38 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		if !stepDetailNeedsTranslation(trimmed, targetLang) {
 			continue
 		}
+		cleanKind := strings.ToLower(strings.TrimSpace(item.Kind))
 		cacheKey := makeStepDetailCacheKey(item.Kind, targetLang, trimmed)
+		liveCacheKey := ""
+		switch cleanKind {
+		case "step_plan":
+			liveCacheKey = makeLiveTextCacheKey(liveTextKindStep, targetLang, trimmed)
+		case "focus":
+			liveCacheKey = makeLiveTextCacheKey(liveTextKindFocus, targetLang, trimmed)
+		case "tool_title":
+			if !strings.Contains(trimmed, "\n") && utf8.RuneCountInString(trimmed) <= liveTextMaxInputRunes {
+				liveCacheKey = makeLiveTextCacheKey(liveTextKindFocus, targetLang, trimmed)
+			}
+		}
+
 		if cached, hit := sd.cache[cacheKey]; hit && strings.TrimSpace(cached.Translated) != "" {
 			result.Translations[itemID] = cached.Translated
+			cacheHits++
+			if len(cacheSamples) < translationLogMaxSamples {
+				cacheSamples = append(cacheSamples, TranslationLogSample{Source: trimmed, Translated: cached.Translated})
+			}
 			continue
+		}
+		if liveCacheKey != "" {
+			if cached, hit := lt.cache[liveCacheKey]; hit && strings.TrimSpace(cached.Translated) != "" {
+				sd.putLocked(cacheKey, cached.Translated)
+				result.Translations[itemID] = cached.Translated
+				cacheHits++
+				if len(cacheSamples) < translationLogMaxSamples {
+					cacheSamples = append(cacheSamples, TranslationLogSample{Source: trimmed, Translated: cached.Translated})
+				}
+				continue
+			}
 		}
 		if until, backedOff := sd.failBackoff[cacheKey]; backedOff && now.Before(until) && !req.Force {
 			continue
@@ -502,10 +587,24 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		if ch, inflight := sd.inFlight[cacheKey]; inflight {
 			waitChans = append(waitChans, ch)
 			waitItems = append(waitItems, struct {
-				id       string
-				cacheKey string
-			}{id: itemID, cacheKey: cacheKey})
+				id           string
+				cacheKey     string
+				liveCacheKey string
+				source       string
+			}{id: itemID, cacheKey: cacheKey, liveCacheKey: liveCacheKey, source: trimmed})
 			continue
+		}
+		if liveCacheKey != "" {
+			if ch, inflight := lt.inFlight[liveCacheKey]; inflight {
+				waitChans = append(waitChans, ch)
+				waitItems = append(waitItems, struct {
+					id           string
+					cacheKey     string
+					liveCacheKey string
+					source       string
+				}{id: itemID, cacheKey: cacheKey, liveCacheKey: liveCacheKey, source: trimmed})
+				continue
+			}
 		}
 
 		runeLen := utf8.RuneCountInString(trimmed)
@@ -518,11 +617,13 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		sd.inFlight[cacheKey] = ch
 		pendingByKey[cacheKey] = len(pending)
 		pending = append(pending, pendingSlot{
-			cacheKey: cacheKey,
-			text:     trimmed,
-			itemIDs:  []string{itemID},
+			cacheKey:     cacheKey,
+			liveCacheKey: liveCacheKey,
+			text:         trimmed,
+			itemIDs:      []string{itemID},
 		})
 	}
+	lt.mu.Unlock()
 	sd.mu.Unlock()
 
 	// Wait for any already-in-flight duplicate items
@@ -534,114 +635,202 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	}
 	if len(waitItems) > 0 {
 		sd.mu.Lock()
+		lt.mu.Lock()
 		for _, wi := range waitItems {
-			if cached, hit := sd.cache[wi.cacheKey]; hit && strings.TrimSpace(cached.Translated) != "" {
+			cached, hit := sd.cache[wi.cacheKey]
+			if (!hit || strings.TrimSpace(cached.Translated) == "") && wi.liveCacheKey != "" {
+				cached, hit = lt.cache[wi.liveCacheKey]
+			}
+			if hit && strings.TrimSpace(cached.Translated) != "" {
 				result.Translations[wi.id] = cached.Translated
+				cacheHits++
+				if len(cacheSamples) < translationLogMaxSamples {
+					cacheSamples = append(cacheSamples, TranslationLogSample{Source: wi.source, Translated: cached.Translated})
+				}
 			}
 		}
+		lt.mu.Unlock()
 		sd.mu.Unlock()
 	}
 
 	if len(pending) == 0 {
+		if cacheHits > 0 {
+			p.recordTranslationLog(TranslationLogEntry{
+				Client:     clientTag,
+				Module:     sourceModule,
+				Category:   logCategory,
+				Kind:       kindSummary,
+				CascadeID:  req.CascadeID,
+				TargetLang: targetLang,
+				Status:     "cache_hit",
+				Requested:  limit,
+				CacheHits:  cacheHits,
+				Translated: cacheHits,
+				DurationMs: time.Since(startedAt).Milliseconds(),
+				Force:      req.Force,
+				Samples:    cacheSamples,
+			})
+		}
 		writeJSONOK(w, result)
 		return
 	}
-
-	defer func() {
-		sd.mu.Lock()
-		for _, slot := range pending {
-			if ch, ok := sd.inFlight[slot.cacheKey]; ok {
-				delete(sd.inFlight, slot.cacheKey)
-				close(ch)
-			}
-		}
-		sd.mu.Unlock()
-	}()
 
 	texts := make([]string, len(pending))
 	for i, slot := range pending {
 		texts[i] = slot.text
 	}
-
-	primaryCtx, primaryCancel := context.WithTimeout(r.Context(), stepDetailTranslateTimeout)
-	defer primaryCancel()
-
 	prompt := buildStepDetailBatchPrompt(texts, targetLang, targetLangName)
-	rawResp, usedModel, primaryErr := p.CallLSModelResponse(primaryCtx, prompt, nil)
 
-	// Never poison failBackoff when the client aborted/disconnected (e.g. collapse or route leave).
-	if r.Context().Err() != nil || errors.Is(primaryErr, context.Canceled) {
+	// Detach upstream LLM execution from the HTTP request context so transient client
+	// disconnects (e.g. SwiftUI view refresh) still warm caches cleanly instead of aborting
+	// mid-flight or poisoning failBackoff.
+	type batchOutcome struct {
+		translations map[string]string
+	}
+	doneCh := make(chan batchOutcome, 1)
+
+	go func() {
+		defer func() {
+			sd.mu.Lock()
+			for _, slot := range pending {
+				if ch, ok := sd.inFlight[slot.cacheKey]; ok {
+					delete(sd.inFlight, slot.cacheKey)
+					close(ch)
+				}
+			}
+			sd.mu.Unlock()
+		}()
+
+		primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
+		rawResp, usedModel, primaryErr := p.CallLSModelResponse(primaryCtx, prompt, nil)
+		primaryCancel()
+
+		usedFallback := false
+		lastErr := primaryErr
+		accepted := make(map[int]string, len(pending))
+		if primaryErr == nil {
+			for idx, tr := range parseStepDetailBatchResponse(rawResp, len(texts)) {
+				if idx >= 0 && idx < len(pending) && isStepDetailTranslationAcceptable(pending[idx].text, tr, targetLang) {
+					accepted[idx] = strings.TrimSpace(tr)
+				}
+			}
+			if len(accepted) == 0 {
+				lastErr = fmt.Errorf("empty/unparseable batch translation output")
+			}
+		}
+
+		// Partial or full fallback retry ONLY for missing/rejected items using a fresh timeout context.
+		if len(accepted) < len(pending) {
+			missingIdx := make([]int, 0, len(pending)-len(accepted))
+			missingTexts := make([]string, 0, len(pending)-len(accepted))
+			for i, slot := range pending {
+				if _, ok := accepted[i]; !ok {
+					missingIdx = append(missingIdx, i)
+					missingTexts = append(missingTexts, slot.text)
+				}
+			}
+			if fb := p.ResolveAIAssistFallbackModel(context.Background(), usedModel.Enum); fb != nil {
+				fbCtx, fbCancel := context.WithTimeout(context.Background(), stepDetailFallbackTimeout)
+				fbPrompt := buildStepDetailBatchPrompt(missingTexts, targetLang, targetLangName)
+				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, fbPrompt, fb)
+				fbCancel()
+				if fbErr == nil {
+					gotFallback := false
+					for subIdx, tr := range parseStepDetailBatchResponse(fbResp, len(missingTexts)) {
+						if subIdx >= 0 && subIdx < len(missingIdx) {
+							origIdx := missingIdx[subIdx]
+							if isStepDetailTranslationAcceptable(pending[origIdx].text, tr, targetLang) {
+								accepted[origIdx] = strings.TrimSpace(tr)
+								gotFallback = true
+							}
+						}
+					}
+					if gotFallback {
+						usedFallback = true
+						usedModel = fbUsed
+						lastErr = nil
+					}
+				} else if len(accepted) == 0 {
+					lastErr = fbErr
+				}
+			}
+		}
+
+		batchTranslations := make(map[string]string, len(pending))
+		translatedNow := 0
+		var samples []TranslationLogSample
+		sd.mu.Lock()
+		lt.mu.Lock()
+		failUntil := time.Now().Add(stepDetailFailBackoffTTL)
+		for i, slot := range pending {
+			if tr, ok := accepted[i]; ok && tr != "" {
+				sd.putLocked(slot.cacheKey, tr)
+				if slot.liveCacheKey != "" {
+					lt.putLocked(slot.liveCacheKey, tr)
+				}
+				translatedNow++
+				if len(samples) < translationLogMaxSamples {
+					samples = append(samples, TranslationLogSample{Source: slot.text, Translated: tr})
+				}
+				for _, id := range slot.itemIDs {
+					batchTranslations[id] = tr
+				}
+			} else {
+				sd.failBackoff[slot.cacheKey] = failUntil
+				if len(samples) < translationLogMaxSamples {
+					samples = append(samples, TranslationLogSample{Source: slot.text})
+				}
+			}
+		}
+		lt.mu.Unlock()
+		sd.mu.Unlock()
+
+		engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+		status := "ok"
+		errStr := ""
+		if translatedNow == 0 {
+			status = "error"
+			if lastErr != nil {
+				errStr = lastErr.Error()
+			} else {
+				errStr = "model returned 0 accepted translations"
+			}
+		} else if usedFallback {
+			status = "fallback_ok"
+		}
+		if len(samples) == 0 && len(cacheSamples) > 0 {
+			samples = cacheSamples
+		}
+		p.recordTranslationLog(TranslationLogEntry{
+			Client:     clientTag,
+			Module:     sourceModule,
+			Category:   logCategory,
+			Kind:       kindSummary,
+			CascadeID:  req.CascadeID,
+			TargetLang: targetLang,
+			EngineMode: engMode,
+			Provider:   prov,
+			Model:      mdl,
+			Status:     status,
+			Requested:  limit,
+			CacheHits:  cacheHits,
+			Translated: translatedNow + cacheHits,
+			DurationMs: time.Since(startedAt).Milliseconds(),
+			Force:      req.Force,
+			Error:      errStr,
+			Samples:    samples,
+		})
+
+		doneCh <- batchOutcome{translations: batchTranslations}
+	}()
+
+	select {
+	case out := <-doneCh:
+		for id, tr := range out.translations {
+			result.Translations[id] = tr
+		}
 		writeJSONOK(w, result)
+	case <-r.Context().Done():
 		return
 	}
-
-	accepted := make(map[int]string, len(pending))
-	if primaryErr == nil {
-		for idx, tr := range parseStepDetailBatchResponse(rawResp, len(texts)) {
-			if idx >= 0 && idx < len(pending) && isStepDetailTranslationAcceptable(pending[idx].text, tr, targetLang) {
-				accepted[idx] = strings.TrimSpace(tr)
-			}
-		}
-	}
-
-	// Partial or full fallback retry ONLY for missing/rejected items using a fresh timeout context.
-	if len(accepted) < len(pending) && r.Context().Err() == nil {
-		missingIdx := make([]int, 0, len(pending)-len(accepted))
-		missingTexts := make([]string, 0, len(pending)-len(accepted))
-		for i, slot := range pending {
-			if _, ok := accepted[i]; !ok {
-				missingIdx = append(missingIdx, i)
-				missingTexts = append(missingTexts, slot.text)
-			}
-		}
-		if fb := p.ResolveAIAssistFallbackModel(r.Context(), usedModel.Enum); fb != nil {
-			fbCtx, fbCancel := context.WithTimeout(r.Context(), stepDetailFallbackTimeout)
-			fbPrompt := buildStepDetailBatchPrompt(missingTexts, targetLang, targetLangName)
-			fbResp, _, fbErr := p.CallLSModelResponse(fbCtx, fbPrompt, fb)
-			fbCancel()
-
-			if r.Context().Err() != nil || errors.Is(fbErr, context.Canceled) {
-				// Save any primary hits we already got, but do NOT poison backoff for cancelled fallback items.
-				if len(accepted) > 0 {
-					sd.mu.Lock()
-					for idx, tr := range accepted {
-						slot := pending[idx]
-						sd.putLocked(slot.cacheKey, tr)
-						for _, id := range slot.itemIDs {
-							result.Translations[id] = tr
-						}
-					}
-					sd.mu.Unlock()
-				}
-				writeJSONOK(w, result)
-				return
-			}
-			if fbErr == nil {
-				for subIdx, tr := range parseStepDetailBatchResponse(fbResp, len(missingTexts)) {
-					if subIdx >= 0 && subIdx < len(missingIdx) {
-						origIdx := missingIdx[subIdx]
-						if isStepDetailTranslationAcceptable(pending[origIdx].text, tr, targetLang) {
-							accepted[origIdx] = strings.TrimSpace(tr)
-						}
-					}
-				}
-			}
-		}
-	}
-
-	sd.mu.Lock()
-	failUntil := time.Now().Add(stepDetailFailBackoffTTL)
-	for i, slot := range pending {
-		if tr, ok := accepted[i]; ok && tr != "" {
-			sd.putLocked(slot.cacheKey, tr)
-			for _, id := range slot.itemIDs {
-				result.Translations[id] = tr
-			}
-		} else {
-			sd.failBackoff[slot.cacheKey] = failUntil
-		}
-	}
-	sd.mu.Unlock()
-
-	writeJSONOK(w, result)
 }

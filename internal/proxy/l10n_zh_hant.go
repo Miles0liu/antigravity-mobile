@@ -1,6 +1,9 @@
 package proxy
 
-import "bytes"
+import (
+	"bytes"
+	"regexp"
+)
 
 // Traditional Chinese (zh-Hant, Taiwan/HK technical terminology) localization layer
 // for the Antigravity Desktop Workbench bundle (main.js).
@@ -29,20 +32,44 @@ var l10nExactPatchesZhHant = []staticReplacement{
 		new: []byte(`files:["個檔案","個檔案"],folders:["個資料夾","個資料夾"],edits:["個檔案","個檔案"],searches:["次搜尋","次搜尋"],terminal:["條指令","條指令"],tasks:["項任務","項任務"],web:["個網頁","個網頁"],browser:["個瀏覽器","個瀏覽器"],images:["張圖片","張圖片"],actions:["項操作","項操作"],artifacts:["份成品","份成品"]`)},
 	{old: []byte(`===1?"command":"commands"`), new: []byte(`===1?"條指令":"條指令"`)},
 	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"最大"}`)},
+	{old: []byte(`return"Narrow";case 3:return"Wide";case 4:return"Fill";default:return"Default"`), new: []byte(`return"窄版";case 3:return"寬版";case 4:return"填滿";default:return"預設"`)},
 	{old: []byte(`return"Narrow";case 3:return"Wide";default:return"Default"`), new: []byte(`return"窄版";case 3:return"寬版";default:return"預設"`)},
+	{old: []byte(`case 2:return"Wide";case 3:return"Fill";default:return"Default"`), new: []byte(`case 2:return"寬版";case 3:return"填滿";default:return"預設"`)},
 	{old: []byte("`Resets in ${"), new: []byte("`距離重設還有 ${")},
 	{old: []byte(`a.length," projects"`), new: []byte(`a.length," 個專案"`)},
 	{old: []byte("`System default (${"), new: []byte("`系統預設 (${")},
+	{old: []byte(`:"Your plan"`), new: []byte(`:"目前方案"`)},
+	{old: []byte(`:"Running command"`), new: []byte(`:"正在執行指令"`)},
+	{old: []byte(`:"Exploring"`), new: []byte(`:"正在探索"`)},
 }
 
-const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Appearance:"外觀",Skin:"介面風格",Editor:"編輯器",Tab:"Tab 補全",Notifications:"通知",Customizations:"擴充與技能",App:"應用程式設定",Shortcuts:"快捷鍵",Models:"模型",Developer:"開發者",Browser:"瀏覽器","Provide Feedback":"意見回饋","意見回饋":"意見回饋"}`
+const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Projects:"專案",Agents:"代理群",Environments:"環境",Appearance:"外觀",Skin:"介面風格",Editor:"編輯器",Tab:"Tab 補全",Notifications:"通知",Customizations:"擴充與技能",App:"應用程式設定",Shortcuts:"快捷鍵",Models:"模型",Credentials:"憑證",Developer:"開發者",Browser:"瀏覽器",Running:"執行中","Provide Feedback":"意見回饋","意見回饋":"意見回饋"}`
 
 var l10nPatchesZhHant = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"執行中":"執行中":${4}?"已執行":"已執行"`),
-	rx(`.label]`, `(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)\)\{return )(\w+)\.get\(\w+\)\?\?\w+\}`, `${1}`+l10nSettingsNavZhHant+`[${2}]??${3}.get(${2})??${2}}`),
+	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 個檔案`:${2}>0?`$${${2}} 份成品`:\"\""),
+	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`已探索 $${${2}}`"+`:"已探索"`),
+	rx(`?"Ran":"ran"`, "`\\$\\{\\w+\\.length===0\\?\"Ran\":\"ran\"\\} \\$\\{(\\w+)\\.length===1\\?(?:\"command\":\"commands\"|\"條指令\":\"條指令\")\\}`", "`執行了 $${${1}.length} 條指令`"),
+	rx(`?"Edited":"edited"`, "`\\$\\{\\w+\\.length===0\\?\"Edited\":\"edited\"\\} \\$\\{(\\w+)\\}`", "`編輯了 $${${1}}`"),
+	tpl("Editing {}", "正在編輯 {1}"),
+	tpl("Reading {}", "正在讀取 {1}"),
+	tpl("Listing {}", "正在列出 {1}"),
+	tpl("Searching {}", "正在搜尋 {1}"),
+	{
+		anchor: `.label]`,
+		re:     regexp.MustCompile(`(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)(?:,\{[^}]*\}=?\{?\}?)?\)\{return (?:[^:]*:)?)(\w+)\.get\(\w+\)\?\?\w+\}`),
+		repl:   `${1}` + l10nSettingsNavZhHant + `[${2}]??${3}.get(${2})??${2}}`,
+		window: 260,
+	},
 	rx(`"file":"files"} changed`, `(\$\{\w+\}) \$\{\w+===1\?"file":"files"\} changed`, `${1} 個檔案已變更`),
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1}," 秒"`),
+
+	tpl("Your plan: {}", "目前方案：{1}"),
+	tpl("Available AI credits: {}", "可用 AI 點數：{1}"),
+	tpl("Thinking for {}s", "思考 {1} 秒"),
+	tpl("Show {} More", "展開其餘 {1} 項"),
+	tpl("{} (Archived)", "{1}（已封存）"),
 
 	tpl("Thought for {}s", "已思考 {1} 秒"),
 	tpl("Worked for {}", "已執行 {1}"),

@@ -176,6 +176,42 @@ func TestSettingsNavAndQuotaPatches(t *testing.T) {
 			t.Errorf("want %q in %q", want, out229)
 		}
 	}
+	in236 := `const P7b=new Map([...N7b.filter(a=>a.label!==void 0).map(a=>[a.screen,a.label]),["Provide Feedback","Provide Feedback"]]);function RW(a,{renameProjectsToWorkspaces:b=!1}={}){return b&&a==="Projects"?"Workspaces":P7b.get(a)??a};const s={title:"Orchestrator Settings",label:"Enable AI credit overages"};const p=J?` + "`Your plan: ${J}`" + `:"Your plan";const hb=U?"Workspaces":"Projects",kb=Z==="none"||Z==="status"||Z==="location"?"Conversations":hb;`
+	out236 := string(LocalizeMainJS([]byte(in236)))
+	for _, want := range []string{
+		`{Account:"账户与计划"`,
+		`[a]??P7b.get(a)??a}`,
+		`title:"编排器设置 (Orchestrator)"`,
+		`label:"启用 AI 点数超额抵扣"`,
+		"`当前套餐：${J}`",
+		`:"当前套餐"`,
+		`?"工作区":"项目"`,
+		`?"会话":hb`,
+	} {
+		if !strings.Contains(out236, want) {
+			t.Errorf("v2.36 patch missing %q in %q", want, out236)
+		}
+	}
+	inTools236 := "function Sjc(a,b){return c>0?c+d===1?\"file\":\"files\":d>0?d===1?\"artifact\":\"artifacts\":\"\"}\n" +
+		"function W_c(a,b){if(x)return c?`Editing ${c}`:void 0;if(y)return c?`Reading ${c}`:void 0;if(z)return a?`Listing ${a}`:void 0;return a?`Searching ${a}`:void 0}\n" +
+		"function X_c(){return c?c:d===\"edit\"?`Editing ${Sjc([a],b)}`:\"Exploring\";return\"Running command\"}\n" +
+		"function Y_c(){b.length>0&&(b=Sjc(b,c),d.push(b?`Explored ${b}`:\"Explored\"));a.length>0&&d.push(`${d.length===0?\"Ran\":\"ran\"} ${a.length===1?\"command\":\"commands\"}`);f.length>0&&(c=Sjc(f,c),d.push(`${d.length===0?\"Edited\":\"edited\"} ${c}`));}"
+	outTools236 := string(LocalizeMainJS([]byte(inTools236)))
+	for _, want := range []string{
+		"return c>0?`${c+d} 个文件`:d>0?`${d} 个产物`:\"\"",
+		"`正在编辑 ${c}`",
+		"`正在读取 ${c}`",
+		"`正在列出 ${a}`",
+		"`正在搜索 ${a}`",
+		`:"正在探索"`,
+		"b?`已探索 ${b}`:\"已探索\"",
+		"`运行了 ${a.length} 条命令`",
+		"`编辑了 ${c}`",
+	} {
+		if !strings.Contains(outTools236, want) {
+			t.Errorf("v2.36 tool summary patch missing %q in %q", want, outTools236)
+		}
+	}
 }
 
 func TestLocalizeConnectEnvelopes(t *testing.T) {

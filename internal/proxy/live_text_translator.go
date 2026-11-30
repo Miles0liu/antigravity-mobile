@@ -696,6 +696,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			close(batchDone)
 		}()
 
+		startedAt := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), liveTextBatchTimeout)
 		defer cancel()
 
@@ -703,6 +704,27 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 		rawResp, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
 		if err != nil {
 			slog.Debug("[LiveTextTranslate] step batch failed", "cascade_id", shortCascadeID(cascadeID), "count", len(toTranslate), "err", err)
+			engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+			var errSamples []TranslationLogSample
+			for i := 0; i < len(toTranslate) && i < translationLogMaxSamples; i++ {
+				errSamples = append(errSamples, TranslationLogSample{Source: toTranslate[i]})
+			}
+			p.recordTranslationLog(TranslationLogEntry{
+				Client:     "gateway",
+				Module:     "gateway.step_plan_live",
+				Category:   "step_plan",
+				Kind:       liveTextKindStep,
+				CascadeID:  cascadeID,
+				TargetLang: targetLang,
+				EngineMode: engMode,
+				Provider:   prov,
+				Model:      mdl,
+				Status:     "error",
+				Requested:  len(toTranslate),
+				DurationMs: time.Since(startedAt).Milliseconds(),
+				Error:      err.Error(),
+				Samples:    errSamples,
+			})
 			lt.mu.Lock()
 			backoffUntil := time.Now().Add(liveTextFailBackoff)
 			for _, k := range toKeys {
@@ -763,20 +785,54 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 		}
 
 		updated := false
+		translatedCount := 0
+		var samples []TranslationLogSample
 		lt.mu.Lock()
 		backoffUntil := time.Now().Add(liveTextFailBackoff)
 		for i, k := range toKeys {
 			if cleaned, ok := accepted[i]; ok && cleaned != "" {
 				lt.putLocked(k, cleaned)
 				updated = true
+				translatedCount++
+				if len(samples) < translationLogMaxSamples {
+					samples = append(samples, TranslationLogSample{Source: toTranslate[i], Translated: cleaned})
+				}
 			} else {
 				lt.failBackoff[k] = backoffUntil
+				if len(samples) < translationLogMaxSamples {
+					samples = append(samples, TranslationLogSample{Source: toTranslate[i]})
+				}
 			}
 		}
 		if updated {
 			lt.bumpCascadeVersionLocked(cascadeID)
 		}
 		lt.mu.Unlock()
+
+		engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+		st := "ok"
+		errStr := ""
+		if translatedCount == 0 {
+			st = "error"
+			errStr = "model returned 0 accepted step translations"
+		}
+		p.recordTranslationLog(TranslationLogEntry{
+			Client:     "gateway",
+			Module:     "gateway.step_plan_live",
+			Category:   "step_plan",
+			Kind:       liveTextKindStep,
+			CascadeID:  cascadeID,
+			TargetLang: targetLang,
+			EngineMode: engMode,
+			Provider:   prov,
+			Model:      mdl,
+			Status:     st,
+			Requested:  len(toTranslate),
+			Translated: translatedCount,
+			DurationMs: time.Since(startedAt).Milliseconds(),
+			Error:      errStr,
+			Samples:    samples,
+		})
 
 		if updated && cascadeID != "" {
 			p.notifyStreamTouch(cascadeID)
@@ -824,6 +880,7 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 			close(done)
 		}()
 
+		startedAt := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), liveTextSingleTimeout)
 		defer cancel()
 
@@ -831,21 +888,41 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 		rawResp, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
 		if err != nil {
 			slog.Debug("[LiveTextTranslate] focus failed", "cascade_id", shortCascadeID(cascadeID), "err", err)
+			engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+			p.recordTranslationLog(TranslationLogEntry{
+				Client:     "gateway",
+				Module:     "gateway.focus_live",
+				Category:   "focus",
+				Kind:       liveTextKindFocus,
+				CascadeID:  cascadeID,
+				TargetLang: targetLang,
+				EngineMode: engMode,
+				Provider:   prov,
+				Model:      mdl,
+				Status:     "error",
+				Requested:  1,
+				DurationMs: time.Since(startedAt).Milliseconds(),
+				Error:      err.Error(),
+				Samples:    []TranslationLogSample{{Source: orig}},
+			})
 			lt.mu.Lock()
 			lt.failBackoff[key] = time.Now().Add(liveTextFailBackoff)
 			lt.mu.Unlock()
 			return
 		}
+		usedFallback := false
 		cleaned := cleanLiveTranslatedOutput(rawResp, liveTextMaxFocusOutputRunes)
 		if !isTranslationAcceptable(orig, cleaned, targetLang) {
 			cleaned = ""
 			if fbModel := p.ResolveAIAssistFallbackModel(ctx, usedModel.Enum); fbModel != nil {
 				fbCtx, fbCancel := context.WithTimeout(context.Background(), liveTextSingleTimeout)
-				fbResp, _, fbErr := p.CallLSModelResponse(fbCtx, prompt, fbModel)
+				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, prompt, fbModel)
 				fbCancel()
 				if fbErr == nil {
 					if fbClean := cleanLiveTranslatedOutput(fbResp, liveTextMaxFocusOutputRunes); isTranslationAcceptable(orig, fbClean, targetLang) {
 						cleaned = fbClean
+						usedFallback = true
+						usedModel = fbUsed
 					}
 				}
 			}
@@ -858,6 +935,35 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 			lt.failBackoff[key] = time.Now().Add(liveTextFailBackoff)
 		}
 		lt.mu.Unlock()
+
+		engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+		st := "ok"
+		trCount := 1
+		errStr := ""
+		if cleaned == "" {
+			st = "error"
+			trCount = 0
+			errStr = "focus translation rejected or empty"
+		} else if usedFallback {
+			st = "fallback_ok"
+		}
+		p.recordTranslationLog(TranslationLogEntry{
+			Client:     "gateway",
+			Module:     "gateway.focus_live",
+			Category:   "focus",
+			Kind:       liveTextKindFocus,
+			CascadeID:  cascadeID,
+			TargetLang: targetLang,
+			EngineMode: engMode,
+			Provider:   prov,
+			Model:      mdl,
+			Status:     st,
+			Requested:  1,
+			Translated: trCount,
+			DurationMs: time.Since(startedAt).Milliseconds(),
+			Error:      errStr,
+			Samples:    []TranslationLogSample{{Source: orig, Translated: cleaned}},
+		})
 
 		if cleaned != "" && cascadeID != "" {
 			p.notifyStreamTouch(cascadeID)
@@ -1073,6 +1179,7 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 				texts[i] = slot.orig
 			}
 
+			startedAt := time.Now()
 			primaryCtx, primaryCancel := context.WithTimeout(ctx, liveTextChapterTranslateTimeout)
 			rawResp, usedModel, primaryErr := p.CallLSModelResponse(primaryCtx, buildChapterTitleBatchTranslatePrompt(texts, targetLang, targetLangName), nil)
 			primaryCancel()
@@ -1150,19 +1257,56 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 				}
 			}
 
+			translatedCount := 0
+			var samples []TranslationLogSample
 			lt.mu.Lock()
 			backoffUntil := time.Now().Add(liveTextFailBackoff)
 			for i, slot := range pending {
 				if cleaned, ok := accepted[i]; ok && cleaned != "" {
 					lt.putLocked(slot.key, cleaned)
+					translatedCount++
+					if len(samples) < translationLogMaxSamples {
+						samples = append(samples, TranslationLogSample{Source: slot.orig, Translated: cleaned})
+					}
 					for _, chapIdx := range slot.indices {
 						out[chapIdx].Title = cleaned
 					}
 				} else {
 					lt.failBackoff[slot.key] = backoffUntil
+					if len(samples) < translationLogMaxSamples {
+						samples = append(samples, TranslationLogSample{Source: slot.orig})
+					}
 				}
 			}
 			lt.mu.Unlock()
+
+			engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+			st := "ok"
+			errStr := ""
+			if translatedCount == 0 {
+				st = "error"
+				if primaryErr != nil {
+					errStr = primaryErr.Error()
+				} else {
+					errStr = "chapter batch returned 0 accepted translations"
+				}
+			}
+			p.recordTranslationLog(TranslationLogEntry{
+				Client:     "gateway",
+				Module:     "gateway.chapter_live",
+				Category:   "chapter",
+				Kind:       liveTextKindChapter,
+				TargetLang: targetLang,
+				EngineMode: engMode,
+				Provider:   prov,
+				Model:      mdl,
+				Status:     st,
+				Requested:  len(pending),
+				Translated: translatedCount,
+				DurationMs: time.Since(startedAt).Milliseconds(),
+				Error:      errStr,
+				Samples:    samples,
+			})
 		}()
 	}
 

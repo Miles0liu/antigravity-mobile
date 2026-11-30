@@ -111,30 +111,67 @@ var l10nExactPatches = []staticReplacement{
 	{old: []byte(`===1?"command":"commands"`), new: []byte(`===1?"条命令":"条命令"`)},
 	// reasoning-effort suffix next to model names ("Gemini 3.8 Flash High")
 	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"极高"}`)},
-	// conversation width toggle group
+	// conversation & artifact width toggle groups (legacy + v2.36 with "Fill")
+	{old: []byte(`return"Narrow";case 3:return"Wide";case 4:return"Fill";default:return"Default"`), new: []byte(`return"窄";case 3:return"宽";case 4:return"铺满";default:return"默认"`)},
 	{old: []byte(`return"Narrow";case 3:return"Wide";default:return"Default"`), new: []byte(`return"窄";case 3:return"宽";default:return"默认"`)},
+	{old: []byte(`case 2:return"Wide";case 3:return"Fill";default:return"Default"`), new: []byte(`case 2:return"宽";case 3:return"铺满";default:return"默认"`)},
+	// conversation steps verbosity & terminal/browser placement toggles (v2.36)
+	{old: []byte(`resolveOptionToString:g=>g?"Verbose":"Default"`), new: []byte(`resolveOptionToString:g=>g?"详细":"默认"`)},
+	{old: []byte(`case "bottomPanel":return"Bottom Panel";default:return"Side Panel"`), new: []byte(`case "bottomPanel":return"底部面板";default:return"侧边面板"`)},
+	{old: []byte(`d=b?"Side Panel":"Built-in Browser",f=b?"New Tab":"External Browser"`), new: []byte(`d=b?"侧边面板":"内置浏览器",f=b?"新建标签页":"外部浏览器"`)},
+	{old: []byte(`case G.CascadeCommandsAutoExecution.AUTO:return"Auto"`), new: []byte(`case G.CascadeCommandsAutoExecution.AUTO:return"自动"`)},
+	{old: []byte(`pending:"Not started",in_progress:"In progress",done:"Done",skipped:"Skipped",failed:"Failed"`), new: []byte(`pending:"未开始",in_progress:"进行中",done:"已完成",skipped:"已跳过",failed:"失败"`)},
 	// quota reset countdown: "Resets in 3d 17h"
 	{old: []byte("`Resets in ${"), new: []byte("`距重置 ${")},
 	// settings overrides counter: "Modified in 2 projects"
 	{old: []byte(`a.length," projects"`), new: []byte(`a.length," 个项目"`)},
 	// settings voice input device option: "System default (device name)"
 	{old: []byte("`System default (${"), new: []byte("`系统默认 (${")},
+	// account plan heading fallback when tier name is absent
+	{old: []byte(`:"Your plan"`), new: []byte(`:"当前套餐"`)},
+	// v2.36 tool group live/completed status verbs (W_c / X_c)
+	{old: []byte(`:"Running command"`), new: []byte(`:"正在运行命令"`)},
+	{old: []byte(`:"Exploring"`), new: []byte(`:"正在探索"`)},
+	// Appearance contrast toggle & Shortcuts category headings
+	{old: []byte(`case 2:return"Strong";default:return"Default"`), new: []byte(`case 2:return"高对比度";default:return"默认"`)},
+	{old: []byte(`{navigation:"Navigation",conversation:"Conversation",layout:"Layout Controls"}`), new: []byte(`{navigation:"导航",conversation:"会话",layout:"布局控制"}`)},
 }
 
-const l10nSettingsNav = `{Account:"账户与计划",General:"常规",Appearance:"外观",Skin:"外观风格",Editor:"编辑器设置",Tab:"Tab 补全",Notifications:"通知",Customizations:"扩展与技能",App:"客户端偏好",Shortcuts:"快捷键",Models:"模型",Developer:"开发者调试",Browser:"浏览器设置","Provide Feedback":"意见反馈","意见反馈":"意见反馈"}`
+const l10nSettingsNav = `{Account:"账户与计划",General:"常规",Projects:"工程项目",Agents:"智能体群",Environments:"环境",Appearance:"外观",Skin:"外观风格",Editor:"编辑器设置",Tab:"Tab 补全",Notifications:"通知",Customizations:"扩展与技能",App:"客户端偏好",Shortcuts:"快捷键",Models:"模型",Credentials:"凭据",Developer:"开发者调试",Browser:"浏览器设置",Running:"运行中","Provide Feedback":"意见反馈","意见反馈":"意见反馈"}`
 
 var l10nPatches = []l10nPatch{
 	// relative times: date-fns formatDistance suffixes ("3 hours ago" / "in 3 hours")
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"后":${2}+"前"`),
-	// "Explored 3 files, ran 1 command"
+	// "Explored 3 files, ran 1 command" (legacy + v2.36 Sjc / Y_c / W_c / X_c)
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"正在运行":"正在运行":${4}?"已运行":"已运行"`),
-	// settings navigation shows the screen id when it has no label (General, Appearance, ...)
-	rx(`.label]`, `(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)\)\{return )(\w+)\.get\(\w+\)\?\?\w+\}`, `${1}`+l10nSettingsNav+`[${2}]??${3}.get(${2})??${2}}`),
+	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 个文件`:${2}>0?`$${${2}} 个产物`:\"\""),
+	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`已探索 $${${2}}`"+`:"已探索"`),
+	rx(`?"Ran":"ran"`, "`\\$\\{\\w+\\.length===0\\?\"Ran\":\"ran\"\\} \\$\\{(\\w+)\\.length===1\\?(?:\"command\":\"commands\"|\"条命令\":\"条命令\")\\}`", "`运行了 $${${1}.length} 条命令`"),
+	rx(`?"Edited":"edited"`, "`\\$\\{\\w+\\.length===0\\?\"Edited\":\"edited\"\\} \\$\\{(\\w+)\\}`", "`编辑了 $${${1}}`"),
+	tpl("Editing {}", "正在编辑 {1}"),
+	tpl("Reading {}", "正在读取 {1}"),
+	tpl("Listing {}", "正在列出 {1}"),
+	tpl("Searching {}", "正在搜索 {1}"),
+	// settings navigation shows the screen id when it has no label (supports legacy and v2.36 renameProjectsToWorkspaces signature)
+	{
+		anchor: `.label]`,
+		re:     regexp.MustCompile(`(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)(?:,\{[^}]*\}=?\{?\}?)?\)\{return (?:[^:]*:)?)(\w+)\.get\(\w+\)\?\?\w+\}`),
+		repl:   `${1}` + l10nSettingsNav + `[${2}]??${3}.get(${2})??${2}}`,
+		window: 260,
+	},
+	// sidebar main section header ("Projects" / "Conversations") without touching route or screen ids
+	rx(`?"Workspaces":"Projects"`, `(\?"Workspaces":)"Projects"(,[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+==="none"\|\|[a-zA-Z0-9_$]+==="status"\|\|[a-zA-Z0-9_$]+==="location"\?)"Conversations"`, `${1}"项目"${2}"会话"`),
 	// "${n} files changed"
 	rx(`"file":"files"} changed`, `(\$\{\w+\}) \$\{\w+===1\?"file":"files"\} changed`, `${1} 个文件已更改`),
 	// "Thinking for 5s" (JSX children)
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1},"秒"`),
 
+	tpl("Your plan: {}", "当前套餐：{1}"),
+	tpl("Available AI credits: {}", "可用 AI 点数：{1}"),
+	tpl("Thinking for {}s", "思考 {1} 秒"),
+	tpl("Show {} More", "展开另外 {1} 项"),
+	tpl("{} (Archived)", "{1}（已归档）"),
+	tpl("Plan, {} of {} steps done", "步骤计划，已完成 {1} / {2} 步"),
 	tpl("When toggled on, {} will use your AI credits to fulfill model requests once you're out of model quota. {} will always use your model quota first before using AI credits.", "开启后，当模型配额用尽时，{1} 将使用您的 AI 点数来满足模型请求；{2} 始终会优先使用模型配额，之后才使用 AI 点数。"),
 	tpl("Thought for {}s", "已思考 {1} 秒"),
 	tpl("Worked for {}", "已工作 {1}"),

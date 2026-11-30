@@ -1,0 +1,1931 @@
+(() => {
+  if (window.__MGY_DESKTOP_AI_ASSIST_INIT__) return;
+  window.__MGY_DESKTOP_AI_ASSIST_INIT__ = true;
+
+  const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh");
+  const IS_EN = UI_LANG === "en";
+  const IS_JA = UI_LANG === "ja";
+  const IS_ZH_HANT = UI_LANG === "zh-Hant";
+
+  const L = IS_EN ? {
+    btnLabel: "AI Translate",
+    modalTitle: "AI Assist & Translation Logs",
+    tabSettings: "Settings & Engine",
+    tabLogs: "Translation Logs",
+    secToggles: "Translation & Assist Toggles",
+    tTitle: "Auto-translate new conversation titles",
+    tTitleSub: "Translates newly created English conversation titles in the background (existing history stays untouched).",
+    tStepPlan: "Live Step Plan translation",
+    tStepPlanSub: "Automatically translates English checklist steps in the conversation view.",
+    tFocus: "Live Focus / status translation",
+    tFocusSub: "Translates real-time agent activity status text.",
+    tDetail: "Lazy Thinking & Tool Summary translation",
+    tDetailSub: "Translates thinking blocks only when expanded and tool group headers. Tool output results are NEVER auto-translated.",
+    tLang: "Target translation language",
+    secEngine: "Inference Engine (DeepSeek / OpenAI / Gemini / Claude)",
+    provider: "Provider",
+    presets: "Quick Presets",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    apiKeySaved: "Saved: ",
+    apiKeyClear: "Clear Key",
+    modelId: "Model ID",
+    fetchModels: "Fetch Remote Models",
+    fetching: "Fetching...",
+    saveBtn: "Save Settings",
+    testBtn: "Test Translation Now",
+    testing: "Testing...",
+    savedOk: "Saved successfully",
+    logsFilterAll: "All Modules",
+    logsStatusAll: "All Status",
+    logsStatusErr: "Errors Only",
+    logsStatusCache: "Cache Hits",
+    logsRefresh: "Refresh",
+    logsClear: "Clear Logs",
+    logsEmpty: "No translation logs recorded yet.",
+    logsNote: "Records client, trigger module, provider/model, latency, cache hits, errors, and source -> translated samples (never logs API keys).",
+    pillTranslate: "Translate",
+    pillTranslating: "Translating...",
+    pillOriginal: "Original",
+    pillTranslated: "Translated",
+    close: "Close"
+  } : IS_JA ? {
+    btnLabel: "AI 翻訳",
+    modalTitle: "AI アシスト・翻訳ログ",
+    tabSettings: "翻訳設定とエンジン",
+    tabLogs: "翻訳ログ・モジュール診断",
+    secToggles: "翻訳スイッチ",
+    tTitle: "新規会話タイトル自動翻訳",
+    tTitleSub: "新規作成された英語の会話タイトルを自動翻訳します（既存の履歴は変更しません）。",
+    tStepPlan: "ステップ計画のリアルタイム翻訳",
+    tStepPlanSub: "会話内の英語チェックリストステップを自動翻訳します。",
+    tFocus: "実行中ステータスの翻訳",
+    tFocusSub: "エージェントの現在の作業ステータスを自動翻訳します。",
+    tDetail: "思考・ツール見出しの展開時翻訳",
+    tDetailSub: "思考ブロックは展開時のみ翻訳。ツール実行結果は自動翻訳しません。",
+    tLang: "翻訳先言語",
+    secEngine: "推論エンジン (DeepSeek / OpenAI / Gemini / Claude)",
+    provider: "プロバイダー",
+    presets: "プリセット",
+    baseUrl: "Base URL",
+    apiKey: "API キー",
+    apiKeySaved: "保存済み: ",
+    apiKeyClear: "キーを削除",
+    modelId: "モデル ID",
+    fetchModels: "モデル一覧を取得",
+    fetching: "取得中...",
+    saveBtn: "設定を保存",
+    testBtn: "翻訳テスト",
+    testing: "テスト中...",
+    savedOk: "保存しました",
+    logsFilterAll: "すべて",
+    logsStatusAll: "すべての状態",
+    logsStatusErr: "エラーのみ",
+    logsStatusCache: "キャッシュのみ",
+    logsRefresh: "更新",
+    logsClear: "ログ消去",
+    logsEmpty: "翻訳ログはまだありません。",
+    logsNote: "クライアント・発火モジュール・モデル・所要時間・キャッシュ・サンプルを記録します（APIキーは記録しません）。",
+    pillTranslate: "翻訳",
+    pillTranslating: "翻訳中...",
+    pillOriginal: "原文",
+    pillTranslated: "訳文",
+    close: "閉じる"
+  } : IS_ZH_HANT ? {
+    btnLabel: "AI 翻譯",
+    modalTitle: "AI 輔助與翻譯日誌",
+    tabSettings: "翻譯設定與引擎",
+    tabLogs: "翻譯日誌與觸發模組",
+    secToggles: "翻譯開關",
+    tTitle: "自動翻譯新對話標題",
+    tTitleSub: "僅翻譯開啟後新建的英文對話標題，不改寫既有歷史標題。",
+    tStepPlan: "步驟計畫即時翻譯",
+    tStepPlanSub: "自動翻譯對話中顯示的英文步驟計畫清單。",
+    tFocus: "即時焦點與狀態翻譯",
+    tFocusSub: "即時翻譯智慧體目前正在執行的英文狀態文案。",
+    tDetail: "思考過程與工具群組標題懶翻譯",
+    tDetailSub: "思考過程僅在手動展開時按需翻譯；工具執行結果永不自動翻譯。",
+    tLang: "目標翻譯語言",
+    secEngine: "推理引擎 (DeepSeek / OpenAI / Gemini / Claude)",
+    provider: "供應商",
+    presets: "快捷預設端點",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    apiKeySaved: "已儲存：",
+    apiKeyClear: "清除密鑰",
+    modelId: "模型 ID",
+    fetchModels: "拉取遠端模型",
+    fetching: "拉取中...",
+    saveBtn: "儲存設定",
+    testBtn: "立即測試翻譯",
+    testing: "測試中...",
+    savedOk: "設定已儲存並立即生效",
+    logsFilterAll: "全部模組",
+    logsStatusAll: "全部狀態",
+    logsStatusErr: "僅錯誤",
+    logsStatusCache: "僅快取命中",
+    logsRefresh: "重新整理",
+    logsClear: "清空日誌",
+    logsEmpty: "暫無翻譯日誌記錄。",
+    logsNote: "記錄每次翻譯的來源端、觸發模組、模型通道、耗時、快取命中與原文譯文樣本（絕不記錄 API Key）。",
+    pillTranslate: "翻譯",
+    pillTranslating: "翻譯中…",
+    pillOriginal: "原文",
+    pillTranslated: "看譯文",
+    close: "關閉"
+  } : {
+    btnLabel: "AI 翻译",
+    modalTitle: "AI 辅助与翻译日志",
+    tabSettings: "翻译设置与引擎",
+    tabLogs: "翻译日志与触发模块",
+    secToggles: "翻译开关",
+    tTitle: "自动翻译新对话标题",
+    tTitleSub: "仅翻译开启后新建的英文对话标题，不改写已有历史标题。",
+    tStepPlan: "步骤计划实时翻译",
+    tStepPlanSub: "自动翻译对话视图中的英文步骤计划列表。",
+    tFocus: "实时焦点 / 执行状态翻译",
+    tFocusSub: "实时翻译智能体当前正在运行的英文状态文案。",
+    tDetail: "思考过程与工具组标题懒翻译",
+    tDetailSub: "思考过程仅在展开时按需翻译；工具执行结果永不自动翻译。",
+    tLang: "目标翻译语言",
+    secEngine: "推理引擎 (DeepSeek / OpenAI / Gemini / Claude)",
+    provider: "供应商",
+    presets: "快捷预设端点",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    apiKeySaved: "已保存：",
+    apiKeyClear: "清除密钥",
+    modelId: "模型 ID",
+    fetchModels: "拉取远程模型",
+    fetching: "拉取中...",
+    saveBtn: "保存配置",
+    testBtn: "立即测试翻译",
+    testing: "测试中...",
+    savedOk: "配置已保存并立即生效",
+    logsFilterAll: "全部模块",
+    logsStatusAll: "全部状态",
+    logsStatusErr: "仅错误",
+    logsStatusCache: "仅缓存命中",
+    logsRefresh: "刷新",
+    logsClear: "清空日志",
+    logsEmpty: "暂无翻译日志记录。",
+    logsNote: "记录每次翻译的来源端、触发模块、模型通道、耗时、缓存命中与原文译文样本（绝不记录 API Key）。",
+    pillTranslate: "翻译",
+    pillTranslating: "翻译中…",
+    pillOriginal: "原文",
+    pillTranslated: "看译文",
+    close: "关闭"
+  };
+
+  const state = {
+    loaded: false,
+    status: null,
+    prefs: {
+      titleTranslateEnabled: false,
+      titleTranslateLang: "",
+      stepPlanTranslateEnabled: true,
+      focusTranslateEnabled: true,
+      stepDetailTranslateEnabled: false,
+      engineMode: "",
+      customBaseUrl: "",
+      customModel: ""
+    },
+    resolvedLang: UI_LANG === "zh" ? "zh-Hans" : UI_LANG,
+    providers: [],
+    usingCustomEngine: false,
+    hasCustomApiKey: false,
+    maskedApiKey: "",
+    modelName: "",
+    cache: new Map(), // key = kind + "|" + lang + "|" + orig -> translated
+    inFlight: new Set(),
+    failedUntil: new Map(),
+    inlineQueues: new Map(), // bucketKey = module|kind -> Map(orig -> Set(TextNode))
+    inlineTimer: null,
+    thoughtStates: new WeakMap(), // containerEl -> { origSig, showingTr, translatedParts, loading, tailTimer, lastLen }
+    textOrigMap: new WeakMap(),   // TextNode -> { orig, tr }
+    userExpandedTriggers: new WeakSet(), // thinking triggers explicitly clicked by the user
+    lastUserActivityAt: Date.now(),
+    modalOpen: false,
+    activeTab: "settings",
+    logModuleFilter: "",
+    logStatusFilter: "",
+    remoteModels: [],
+    pendingClearKey: false
+  };
+
+  function getActiveCascadeId() {
+    const m = location.pathname.match(/\/c\/([0-9a-fA-F-]{8,64})/);
+    return m ? m[1] : "";
+  }
+
+  function effectiveTargetLang() {
+    const explicit = (state.prefs.titleTranslateLang || "").trim();
+    if (explicit) return explicit;
+    if (state.resolvedLang) return state.resolvedLang;
+    if (UI_LANG === "zh") return "zh-Hans";
+    return UI_LANG;
+  }
+
+  function isEnglishTarget(lang) {
+    const l = String(lang || "").toLowerCase();
+    return l === "en" || l.startsWith("en-");
+  }
+
+  function needsTranslation(raw, targetLang) {
+    const t = String(raw || "").trim();
+    if (!t || t.length < 4 || t.length > 2400) return false;
+    if (isEnglishTarget(targetLang)) return false;
+    if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) return false;
+    if (!t.includes(" ") && (t.startsWith("/") || t.includes("/Users/") || t.includes("C:\\"))) return false;
+
+    let han = 0, kana = 0, latin = 0;
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) han++;
+      else if (c >= 0x3040 && c <= 0x30ff) kana++;
+      else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
+    }
+    const base = String(targetLang || "").toLowerCase().split("-")[0];
+    if (base === "zh") {
+      if (han > 0 && han * 3 >= (han + latin)) return false;
+      return latin >= 4 || kana >= 2;
+    }
+    if (base === "ja") {
+      if (kana >= 2 && (kana + han) * 3 >= (kana + han + latin)) return false;
+      return latin >= 4 || han >= 2;
+    }
+    return latin >= 4 || han >= 2 || kana >= 2;
+  }
+
+  function isInsideProtectedTag(node) {
+    let el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+    while (el) {
+      const tag = el.tagName;
+      if (tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" || tag === "INPUT" || tag === "SCRIPT" || tag === "STYLE") {
+        return true;
+      }
+      if (el.isContentEditable || el.getAttribute("data-mgy-ai-ui") === "1") return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function getCacheKey(kind, lang, text) {
+    return kind + "|" + String(lang || "").toLowerCase() + "|" + text;
+  }
+
+  async function loadPrefs() {
+    try {
+      const res = await fetch("/gateway/ai-assist/prefs", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      applyStatusPayload(data);
+      state.loaded = true;
+      updateFooterButtonDot();
+      scheduleDomScan();
+      maybeKickTitleSync();
+    } catch (_) {}
+  }
+
+  function applyStatusPayload(data) {
+    if (!data || typeof data !== "object") return;
+    state.status = data;
+    if (data.prefs && typeof data.prefs === "object") {
+      state.prefs = Object.assign({}, state.prefs, data.prefs);
+    }
+    state.resolvedLang = data.resolvedLang || state.resolvedLang;
+    state.providers = Array.isArray(data.providers) ? data.providers : state.providers;
+    state.usingCustomEngine = !!data.usingCustomEngine;
+    state.hasCustomApiKey = !!data.hasCustomApiKey;
+    state.maskedApiKey = data.maskedApiKey || "";
+    state.modelName = data.modelName || data.modelId || "";
+  }
+
+  let lastTitleKickAt = 0;
+  function maybeKickTitleSync() {
+    if (!state.prefs.titleTranslateEnabled) return;
+    const now = Date.now();
+    if (now - lastTitleKickAt < 45000) return;
+    lastTitleKickAt = now;
+    // Desktop Web uses /connect-websocket so /api/cascades isn't hit when no mobile client is connected;
+    // a lightweight background ping ensures gateway.title_auto sees newly created Desktop conversations too.
+    fetch("/api/cascades?limit=15", { credentials: "same-origin" }).catch(() => {});
+  }
+
+  async function callTranslateAPI(sourceModule, kind, items, force) {
+    const lang = effectiveTargetLang();
+    if (!items || !items.length) return {};
+    const payload = {
+      client: "desktop",
+      sourceModule: sourceModule,
+      cascadeId: getActiveCascadeId(),
+      targetLang: lang,
+      force: !!force,
+      items: items.map((it) => ({ id: it.id, kind: kind, text: it.text }))
+    };
+    const res = await fetch("/gateway/ai-assist/translate", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    return (data && data.translations) ? data.translations : {};
+  }
+
+  function applyTranslatedTextNode(node, orig, tr) {
+    if (!node || !node.isConnected) return;
+    const raw = node.nodeValue || "";
+    const leading = raw.match(/^\s*/)[0] || "";
+    const trailing = raw.match(/\s*$/)[0] || "";
+    const finalVal = leading + tr + trailing;
+    state.textOrigMap.set(node, { orig: orig, tr: finalVal });
+    if (node.nodeValue !== finalVal) {
+      node.nodeValue = finalVal;
+    }
+    const parent = node.parentElement;
+    if (parent && !parent.title) {
+      parent.title = orig;
+    }
+  }
+
+  const LOCAL_FILE_VERB_RE = /^(Reading|Read|Editing|Edited|Writing|Wrote|Creating|Created|Deleting|Deleted|Viewing|Viewed|Listing|Listed|Searching|Searched|Analyzing|Analyzed|Checking|Checked)\s+([^\s]+(?:\.[a-zA-Z0-9_-]{1,12}|\/[^\s]*))$/;
+  const LOCAL_VERB_MAPS = {
+    "zh": {
+      Reading: "正在读取", Read: "已读取", Editing: "正在编辑", Edited: "已编辑",
+      Writing: "正在写入", Wrote: "已写入", Creating: "正在创建", Created: "已创建",
+      Deleting: "正在删除", Deleted: "已删除", Viewing: "正在查看", Viewed: "已查看",
+      Listing: "正在列出", Listed: "已列出", Searching: "正在搜索", Searched: "已搜索",
+      Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在检查", Checked: "已检查",
+      "Running command": "正在运行命令", "Exploring": "正在探索", "Explored": "已探索",
+      "Working": "工作中", "Thinking": "思考中"
+    },
+    "zh-hant": {
+      Reading: "正在讀取", Read: "已讀取", Editing: "正在編輯", Edited: "已編輯",
+      Writing: "正在寫入", Wrote: "已寫入", Creating: "正在建立", Created: "已建立",
+      Deleting: "正在刪除", Deleted: "已刪除", Viewing: "正在檢視", Viewed: "已檢視",
+      Listing: "正在列出", Listed: "已列出", Searching: "正在搜尋", Searched: "已搜尋",
+      Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在檢查", Checked: "已檢查",
+      "Running command": "正在執行指令", "Exploring": "正在探索", "Explored": "已探索",
+      "Working": "工作中", "Thinking": "思考中"
+    },
+    "ja": {
+      Reading: "読み込み中", Read: "読み込み済み", Editing: "編集中", Edited: "編集済み",
+      Writing: "書き込み中", Wrote: "書き込み済み", Creating: "作成中", Created: "作成済み",
+      Deleting: "削除中", Deleted: "削除済み", Viewing: "表示中", Viewed: "表示済み",
+      Listing: "一覧表示中", Listed: "一覧表示済み", Searching: "検索中", Searched: "検索済み",
+      Analyzing: "分析中", Analyzed: "分析済み", Checking: "確認中", Checked: "確認済み",
+      "Running command": "コマンドを実行中", "Exploring": "探索中", "Explored": "探索済み",
+      "Working": "作業中", "Thinking": "思考中"
+    }
+  };
+
+  function tryLocalToolLabelTranslate(raw, targetLang) {
+    const t = String(raw || "").trim();
+    if (!t) return null;
+    const lowerLang = String(targetLang || "").toLowerCase();
+    const mapKey = lowerLang.startsWith("zh-hant") || lowerLang.startsWith("zh-tw") || lowerLang.startsWith("zh-hk")
+      ? "zh-hant"
+      : (lowerLang.startsWith("zh") ? "zh" : (lowerLang.startsWith("ja") ? "ja" : ""));
+    if (!mapKey) return null;
+    const dict = LOCAL_VERB_MAPS[mapKey];
+    if (dict[t]) return dict[t];
+    const m = LOCAL_FILE_VERB_RE.exec(t);
+    if (m && dict[m[1]]) {
+      return mapKey === "ja" ? (m[2] + " を" + dict[m[1]]) : (dict[m[1]] + " " + m[2]);
+    }
+    return null;
+  }
+
+  function isElementNearViewport(el) {
+    if (!el || !el.isConnected || document.visibilityState !== "visible") return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 900;
+    return rect.bottom >= -140 && rect.top <= vh + 140;
+  }
+
+  function queueInlineTextNode(textNode, sourceModule, kind) {
+    if (!textNode || textNode.nodeType !== 3 || !textNode.isConnected) return;
+    if (isInsideProtectedTag(textNode)) return;
+    const parent = textNode.parentElement;
+    if (parent && (parent.classList.contains("sr-only") || parent.getAttribute("aria-hidden") === "true")) return;
+
+    const raw = textNode.nodeValue || "";
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+
+    const prev = state.textOrigMap.get(textNode);
+    if (prev && raw === prev.tr) {
+      return; // Already showing our translation
+    }
+
+    const lang = effectiveTargetLang();
+    if (!needsTranslation(trimmed, lang)) return;
+
+    // 0ms / 0-token local translation for standard file-verb labels (e.g. "Reading foo.png", "Editing triad.css")
+    if (kind === "tool_title" || kind === "focus") {
+      const localTr = tryLocalToolLabelTranslate(trimmed, lang);
+      if (localTr) {
+        applyTranslatedTextNode(textNode, trimmed, localTr);
+        return;
+      }
+    }
+
+    const ck = getCacheKey(kind, lang, trimmed);
+    if (state.cache.has(ck)) {
+      applyTranslatedTextNode(textNode, trimmed, state.cache.get(ck));
+      return;
+    }
+    const failUntil = state.failedUntil.get(ck) || 0;
+    if (Date.now() < failUntil) return;
+
+    const bucketKey = sourceModule + "|" + kind;
+    let bucket = state.inlineQueues.get(bucketKey);
+    if (!bucket) {
+      bucket = new Map();
+      state.inlineQueues.set(bucketKey, bucket);
+    }
+    let set = bucket.get(trimmed);
+    if (!set) {
+      set = new Set();
+      bucket.set(trimmed, set);
+    }
+    set.add(textNode);
+
+    if (!state.inlineTimer) {
+      state.inlineTimer = setTimeout(flushInlineQueues, 140);
+    }
+  }
+
+  function flushInlineQueues() {
+    state.inlineTimer = null;
+    if (!state.loaded) return;
+    const lang = effectiveTargetLang();
+    if (isEnglishTarget(lang)) {
+      state.inlineQueues.clear();
+      return;
+    }
+
+    const entries = Array.from(state.inlineQueues.entries());
+    state.inlineQueues.clear();
+
+    for (const [bucketKey, textMap] of entries) {
+      const parts = bucketKey.split("|");
+      const sourceModule = parts[0];
+      const kind = parts[1];
+      const batchItems = [];
+      const nodesById = new Map();
+      let idx = 0;
+
+      for (const [orig, nodeSet] of textMap.entries()) {
+        const liveNodes = Array.from(nodeSet).filter((n) => n && n.isConnected);
+        if (!liveNodes.length) continue;
+        const ck = getCacheKey(kind, lang, orig);
+        if (state.cache.has(ck)) {
+          const cached = state.cache.get(ck);
+          liveNodes.forEach((n) => applyTranslatedTextNode(n, orig, cached));
+          continue;
+        }
+        if (state.inFlight.has(ck)) continue;
+        state.inFlight.add(ck);
+        const id = "i" + (idx++);
+        batchItems.push({ id: id, text: orig, ck: ck });
+        nodesById.set(id, { orig: orig, ck: ck, nodes: liveNodes });
+        if (batchItems.length >= 16) break;
+      }
+
+      if (!batchItems.length) continue;
+
+      callTranslateAPI(sourceModule, kind, batchItems, false)
+        .then((translations) => {
+          for (const it of batchItems) {
+            state.inFlight.delete(it.ck);
+            const tr = translations && translations[it.id];
+            const info = nodesById.get(it.id);
+            if (tr && tr.trim()) {
+              state.cache.set(it.ck, tr.trim());
+              if (info) {
+                info.nodes.forEach((n) => {
+                  const cur = (n.nodeValue || "").trim();
+                  if (cur === info.orig) {
+                    applyTranslatedTextNode(n, info.orig, tr.trim());
+                  }
+                });
+              }
+            } else {
+              state.failedUntil.set(it.ck, Date.now() + 60000);
+            }
+          }
+        })
+        .catch(() => {
+          for (const it of batchItems) {
+            state.inFlight.delete(it.ck);
+            state.failedUntil.set(it.ck, Date.now() + 30000);
+          }
+        });
+    }
+  }
+
+  function collectLeafTextNodes(rootEl) {
+    const out = [];
+    if (!rootEl) return out;
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && n.nodeValue.trim()) {
+        out.push(n);
+      }
+    }
+    return out;
+  }
+
+  function findThinkingPanel(triggerBtn) {
+    if (!triggerBtn || triggerBtn.getAttribute("aria-expanded") !== "true") return null;
+    // j4 renders trigger button and content region inside the same wrapper div
+    let wrapper = triggerBtn.parentElement;
+    for (let depth = 0; depth < 3 && wrapper; depth++) {
+      const panel = wrapper.querySelector(".cursor-edit, .border-l.border-border");
+      if (panel && !triggerBtn.contains(panel)) return panel;
+      wrapper = wrapper.parentElement;
+    }
+    return null;
+  }
+
+  function extractThoughtParagraphs(sourceRoot) {
+    if (!sourceRoot) return [];
+    const blocks = sourceRoot.querySelectorAll("p, li, h1, h2, h3, h4, blockquote");
+    const out = [];
+    if (blocks.length > 0) {
+      blocks.forEach((el) => {
+        if (el.closest("pre")) return;
+        // Skip parent block if it wraps child blocks we already collect
+        if (el.tagName === "LI" && el.querySelector("p")) return;
+        const txt = (el.textContent || "").trim();
+        if (txt) out.push(txt);
+      });
+    }
+    if (out.length === 0) {
+      const raw = (sourceRoot.innerText || sourceRoot.textContent || "").trim();
+      if (raw) {
+        raw.split(/\n{2,}/).forEach((p) => {
+          const t = p.trim();
+          if (t) out.push(t);
+        });
+      }
+    }
+    return out;
+  }
+
+  function ensureThoughtUI(panelEl, autoAllowed, debounceMs) {
+    if (!panelEl || !panelEl.isConnected) return;
+    const sourceRoot = panelEl.firstElementChild;
+    if (!sourceRoot || sourceRoot.getAttribute("data-mgy-ai-ui") === "1") return;
+
+    const lang = effectiveTargetLang();
+    const paragraphs = extractThoughtParagraphs(sourceRoot);
+    if (!paragraphs.length) return;
+    const hasForeign = paragraphs.some((p) => needsTranslation(p, lang));
+    if (!hasForeign) return;
+
+    let st = state.thoughtStates.get(panelEl);
+    if (!st) {
+      st = {
+        origSig: "",
+        showingTr: false,
+        loading: false,
+        translatedMap: new Map(),
+        tailTimer: null,
+        userToggledOriginal: false
+      };
+      state.thoughtStates.set(panelEl, st);
+    }
+
+    let bar = panelEl.querySelector(':scope > [data-mgy-thought-bar="1"]');
+    let trBody = panelEl.querySelector(':scope > [data-mgy-thought-body="1"]');
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.setAttribute("data-mgy-thought-bar", "1");
+      bar.setAttribute("data-mgy-ai-ui", "1");
+      bar.style.cssText = "display:flex;align-items:center;gap:8px;margin:4px 0 6px;font-size:11px;line-height:1.2;user-select:none;";
+
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.setAttribute("data-mgy-thought-pill", "1");
+      pill.style.cssText = "display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid rgba(148,163,184,0.35);background:rgba(148,163,184,0.12);color:inherit;font-size:11px;cursor:pointer;opacity:0.88;";
+      pill.textContent = L.pillTranslate;
+      pill.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (st.loading) return;
+        if (st.showingTr) {
+          st.showingTr = false;
+          st.userToggledOriginal = true;
+          renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+        } else {
+          st.userToggledOriginal = false;
+          triggerThoughtTranslation(panelEl, sourceRoot, st, bar, trBody, "desktop.thought_manual", true);
+        }
+      });
+
+      const badge = document.createElement("span");
+      badge.setAttribute("data-mgy-thought-badge", "1");
+      badge.style.cssText = "opacity:0.55;font-size:11px;";
+
+      bar.appendChild(pill);
+      bar.appendChild(badge);
+      panelEl.appendChild(bar);
+    }
+    if (!trBody) {
+      trBody = document.createElement("div");
+      trBody.setAttribute("data-mgy-thought-body", "1");
+      trBody.setAttribute("data-mgy-ai-ui", "1");
+      trBody.style.cssText = "display:none;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;";
+      panelEl.appendChild(trBody);
+    }
+
+    const sig = lang + "::" + paragraphs.join("\n\n");
+    const changed = sig !== st.origSig;
+    if (changed) {
+      st.origSig = sig;
+    }
+
+    // If all paragraphs are already in cache and user didn't force original, show translated immediately
+    const allCached = paragraphs.every((p) => !needsTranslation(p, lang) || state.cache.has(getCacheKey("thought", lang, p)));
+    if (allCached && autoAllowed && !st.userToggledOriginal) {
+      st.showingTr = true;
+      renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+      return;
+    }
+
+    const waitMs = typeof debounceMs === "number" ? debounceMs : 1200;
+    if (autoAllowed && !st.userToggledOriginal && !st.loading && (changed || !st.showingTr)) {
+      if (st.tailTimer) clearTimeout(st.tailTimer);
+      st.tailTimer = setTimeout(() => {
+        st.tailTimer = null;
+        if (panelEl.isConnected && document.visibilityState === "visible" && !st.userToggledOriginal && !st.loading) {
+          triggerThoughtTranslation(panelEl, sourceRoot, st, bar, trBody, "desktop.thought_expand", false);
+        }
+      }, waitMs);
+    } else {
+      renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+    }
+  }
+
+  function renderThoughtView(panelEl, sourceRoot, st, bar, trBody) {
+    if (!panelEl || !sourceRoot || !bar || !trBody) return;
+    const pill = bar.querySelector('[data-mgy-thought-pill="1"]');
+    const badge = bar.querySelector('[data-mgy-thought-badge="1"]');
+    const lang = effectiveTargetLang();
+    const paragraphs = extractThoughtParagraphs(sourceRoot);
+
+    if (st.loading) {
+      if (pill) pill.textContent = L.pillTranslating;
+      if (badge) badge.textContent = state.modelName ? state.modelName : "";
+      return;
+    }
+
+    if (st.showingTr) {
+      const htmlLines = paragraphs.map((p) => {
+        const ck = getCacheKey("thought", lang, p);
+        const tr = state.cache.get(ck) || p;
+        return tr;
+      });
+      trBody.textContent = "";
+      htmlLines.forEach((line, i) => {
+        const pEl = document.createElement("p");
+        pEl.style.cssText = i === htmlLines.length - 1 ? "margin:0;" : "margin:0 0 8px 0;";
+        pEl.textContent = line;
+        trBody.appendChild(pEl);
+      });
+      sourceRoot.style.display = "none";
+      trBody.style.display = "block";
+      if (pill) pill.textContent = L.pillOriginal;
+      if (badge) badge.textContent = state.modelName ? ("· " + state.modelName) : "";
+    } else {
+      sourceRoot.style.display = "";
+      trBody.style.display = "none";
+      const hasAny = paragraphs.some((p) => state.cache.has(getCacheKey("thought", lang, p)));
+      if (pill) pill.textContent = hasAny ? L.pillTranslated : L.pillTranslate;
+      if (badge) badge.textContent = "";
+    }
+  }
+
+  async function triggerThoughtTranslation(panelEl, sourceRoot, st, bar, trBody, sourceModule, force) {
+    const lang = effectiveTargetLang();
+    const paragraphs = extractThoughtParagraphs(sourceRoot);
+    const items = [];
+    const ckById = new Map();
+
+    paragraphs.forEach((p, idx) => {
+      if (!needsTranslation(p, lang)) return;
+      const ck = getCacheKey("thought", lang, p);
+      if (state.cache.has(ck)) return;
+      const id = "p" + idx;
+      items.push({ id: id, text: p });
+      ckById.set(id, ck);
+    });
+
+    if (!items.length) {
+      st.showingTr = true;
+      renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+      return;
+    }
+
+    st.loading = true;
+    renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+    try {
+      // Translate in chunks of 16
+      for (let off = 0; off < items.length; off += 16) {
+        const chunk = items.slice(off, off + 16);
+        const translations = await callTranslateAPI(sourceModule, "thought", chunk, force);
+        for (const it of chunk) {
+          const tr = translations && translations[it.id];
+          if (tr && tr.trim()) {
+            state.cache.set(ckById.get(it.id), tr.trim());
+          }
+        }
+      }
+      st.showingTr = true;
+    } catch (_) {
+      // Keep original visible on error
+    } finally {
+      st.loading = false;
+      if (panelEl.isConnected) {
+        renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+      }
+    }
+  }
+
+  let scanScheduled = false;
+  function scheduleDomScan() {
+    if (scanScheduled) return;
+    scanScheduled = true;
+    requestAnimationFrame(() => {
+      scanScheduled = false;
+      runDomScan();
+    });
+  }
+
+  function runDomScan() {
+    if (!state.loaded) return;
+    if (document.visibilityState !== "visible") return;
+    const lang = effectiveTargetLang();
+    if (isEnglishTarget(lang)) return;
+
+    const containers = document.querySelectorAll("[data-step-rows]");
+    if (!containers.length) return;
+
+    const userRecentlyActive = (Date.now() - state.lastUserActivityAt) < 120000;
+
+    containers.forEach((root) => {
+      // 1. Step Plan checklist items (only near viewport to avoid off-screen API burn)
+      if (state.prefs.stepPlanTranslateEnabled) {
+        root.querySelectorAll('[data-testid="step-plan-item"]').forEach((li) => {
+          if (!isElementNearViewport(li)) return;
+          collectLeafTextNodes(li).forEach((tn) => {
+            queueInlineTextNode(tn, "desktop.step_plan", "step_plan");
+          });
+        });
+      }
+
+      // 2. Live Focus / active tool status bar
+      if (state.prefs.focusTranslateEnabled) {
+        root.querySelectorAll('[data-testid="ephemeral-tool-status"]').forEach((bar) => {
+          if (!isElementNearViewport(bar)) return;
+          collectLeafTextNodes(bar).forEach((tn) => {
+            queueInlineTextNode(tn, "desktop.focus_live", "focus");
+          });
+        });
+      }
+
+      // 3. Tool group collapsible summary header ONLY (never expanded tool outputs!)
+      if (state.prefs.stepDetailTranslateEnabled) {
+        root.querySelectorAll('[data-testid="tool-group-collapsible"]').forEach((btn) => {
+          if (!isElementNearViewport(btn)) return;
+          collectLeafTextNodes(btn).forEach((tn) => {
+            queueInlineTextNode(tn, "desktop.tool_group", "tool_title");
+          });
+        });
+      }
+
+      // 4. Thinking collapsible (LAZY ON USER EXPAND, or live in-viewport only while user is actively viewing)
+      root.querySelectorAll('[data-testid="thinking-collapsible-trigger"]').forEach((btn) => {
+        if (btn.getAttribute("aria-expanded") === "true") {
+          const panel = findThinkingPanel(btn);
+          if (panel) {
+            const userClicked = state.userExpandedTriggers.has(btn);
+            const inView = isElementNearViewport(panel);
+            const autoAllowed = !!state.prefs.stepDetailTranslateEnabled && (userClicked || (inView && userRecentlyActive));
+            ensureThoughtUI(panel, autoAllowed, userClicked ? 350 : 1500);
+          }
+        }
+      });
+    });
+  }
+
+  // ---- Desktop Sidebar Footer Widgets (Quota Card + Dedicated AI Translate Row) & Modal UI ----
+
+  const QUOTA_COLLAPSE_KEY = "mgy_desktop_quota_collapsed";
+  const quotaState = {
+    groups: [],
+    loading: false,
+    error: "",
+    lastFetchedAt: 0,
+    collapsed: (() => {
+      try { return localStorage.getItem(QUOTA_COLLAPSE_KEY) === "1"; } catch (_) { return false; }
+    })()
+  };
+
+  const QL = IS_EN ? {
+    title: "Model Quota",
+    refresh: "Refresh quota",
+    loading: "Loading quota...",
+    unavailable: "Quota unavailable",
+    w5h: "5h",
+    wWeek: "Week",
+    engineOff: "Off",
+    engineBuiltin: "Built-in"
+  } : IS_JA ? {
+    title: "残りクォータ",
+    refresh: "クォータを更新",
+    loading: "読み込み中...",
+    unavailable: "取得できません",
+    w5h: "5h",
+    wWeek: "週",
+    engineOff: "オフ",
+    engineBuiltin: "内蔵"
+  } : IS_ZH_HANT ? {
+    title: "模型剩餘額度",
+    refresh: "重新整理額度",
+    loading: "載入額度中...",
+    unavailable: "暫無額度資料",
+    w5h: "5時",
+    wWeek: "每週",
+    engineOff: "已關閉",
+    engineBuiltin: "內建"
+  } : {
+    title: "模型剩余额度",
+    refresh: "刷新配额",
+    loading: "加载额度中...",
+    unavailable: "暂无额度数据",
+    w5h: "5小时",
+    wWeek: "每周",
+    engineOff: "已关闭",
+    engineBuiltin: "内置"
+  };
+
+  function shortEngineTag() {
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled);
+    if (!anyOn) return QL.engineOff;
+    if (!state.usingCustomEngine) return QL.engineBuiltin;
+    const base = String(state.prefs.customBaseUrl || "").toLowerCase();
+    const mdl = String(state.prefs.customModel || state.modelName || "");
+    if (base.includes("deepseek") || mdl.toLowerCase().includes("deepseek")) return "DeepSeek";
+    if (base.includes("openrouter")) return "OpenRouter";
+    if (base.includes("dashscope") || mdl.toLowerCase().includes("qwen")) return "Qwen";
+    if (base.includes("siliconflow")) return "SiliconFlow";
+    if (base.includes("127.0.0.1") || base.includes("localhost")) return "Ollama";
+    if (state.prefs.engineMode === "anthropic") return "Claude";
+    if (state.prefs.engineMode === "gemini") return "Gemini";
+    return mdl ? mdl.slice(0, 12) : "Custom";
+  }
+
+  function updateFooterButtonDot() {
+    const dot = document.getElementById("mgy-desktop-ai-dot");
+    const btn = document.getElementById("mgy-desktop-ai-btn");
+    const tag = document.getElementById("mgy-desktop-ai-tag");
+    if (!dot || !btn) return;
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled);
+    dot.style.background = !anyOn ? "#64748b" : (state.usingCustomEngine ? "#22c55e" : "#38bdf8");
+    if (tag) tag.textContent = shortEngineTag();
+    btn.title = L.modalTitle + (state.modelName ? (" (" + state.modelName + ")") : "");
+  }
+
+  function shortGroupName(rawName) {
+    const s = String(rawName || "").trim();
+    if (/gemini/i.test(s)) return "Gemini";
+    if (/claude/i.test(s) && /gpt/i.test(s)) return "Claude / GPT";
+    if (/claude/i.test(s)) return "Claude";
+    if (/gpt/i.test(s)) return "GPT";
+    return s.replace(/模型群$/, "").trim() || s;
+  }
+
+  function formatShortCountdown(resetTimeIso) {
+    if (!resetTimeIso) return "";
+    const ts = Date.parse(resetTimeIso);
+    if (!Number.isFinite(ts)) return "";
+    const diffSec = Math.max(0, Math.floor((ts - Date.now()) / 1000));
+    if (diffSec < 60) return "";
+    const days = Math.floor(diffSec / 86400);
+    const hours = Math.floor((diffSec % 86400) / 3600);
+    const mins = Math.floor((diffSec % 3600) / 60);
+    if (days > 0) return `${days}d${hours > 0 ? hours + "h" : ""}`;
+    if (hours > 0) return `${hours}h${mins > 0 ? mins + "m" : ""}`;
+    return `${mins}m`;
+  }
+
+  function quotaBarColor(pct) {
+    if (pct <= 15) return "#ef4444";
+    if (pct < 40) return "#f59e0b";
+    return "#22c55e";
+  }
+
+  function renderQuotaCard() {
+    const body = document.getElementById("mgy-desktop-quota-body");
+    const summary = document.getElementById("mgy-desktop-quota-summary");
+    const refreshBtn = document.getElementById("mgy-desktop-quota-refresh");
+    if (!body) return;
+
+    if (refreshBtn) {
+      refreshBtn.style.opacity = quotaState.loading ? "0.4" : "0.72";
+      refreshBtn.disabled = !!quotaState.loading;
+    }
+
+    const groups = Array.isArray(quotaState.groups) ? quotaState.groups : [];
+
+    // Compact summary in header when collapsed
+    if (summary) {
+      if (quotaState.collapsed && groups.length) {
+        const parts = [];
+        groups.forEach((g) => {
+          const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+          const weekly = buckets.find((b) => String(b.window || b.bucketId || "").toLowerCase().includes("week"));
+          const fiveH = buckets.find((b) => String(b.window || b.bucketId || "").toLowerCase().includes("5h"));
+          const pick = weekly || fiveH || buckets[0];
+          if (pick && typeof pick.remainingFraction === "number") {
+            const pct = Math.max(0, Math.min(100, Math.round(pick.remainingFraction * 100)));
+            parts.push(`${shortGroupName(g.displayName).split(" ")[0]} ${pct}%`);
+          }
+        });
+        summary.textContent = parts.join(" · ");
+        summary.style.display = parts.length ? "inline" : "none";
+      } else {
+        summary.textContent = "";
+        summary.style.display = "none";
+      }
+    }
+
+    body.style.display = quotaState.collapsed ? "none" : "flex";
+    body.textContent = "";
+
+    if (!groups.length) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "font-size:11px;opacity:0.55;padding:2px 0;";
+      empty.textContent = quotaState.loading ? QL.loading : (quotaState.error || QL.unavailable);
+      body.appendChild(empty);
+      return;
+    }
+
+    groups.forEach((g) => {
+      const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+      if (!buckets.length) return;
+
+      const grpWrap = document.createElement("div");
+      grpWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+      if (g.description) grpWrap.title = g.description;
+
+      const gTitle = document.createElement("div");
+      gTitle.style.cssText = "font-size:11px;font-weight:600;opacity:0.78;display:flex;align-items:center;justify-content:space-between;";
+      gTitle.textContent = shortGroupName(g.displayName);
+      grpWrap.appendChild(gTitle);
+
+      // Show 5h first then weekly (or preserve order if custom)
+      const ordered = buckets.slice().sort((a, b) => {
+        const aw = String(a.window || a.bucketId || "").toLowerCase();
+        const bw = String(b.window || b.bucketId || "").toLowerCase();
+        const ar = aw.includes("5h") ? 0 : (aw.includes("week") ? 1 : 2);
+        const br = bw.includes("5h") ? 0 : (bw.includes("week") ? 1 : 2);
+        return ar - br;
+      });
+
+      ordered.forEach((bk) => {
+        const frac = typeof bk.remainingFraction === "number" ? bk.remainingFraction : 0;
+        const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
+        const win = String(bk.window || bk.bucketId || "").toLowerCase();
+        const winLabel = win.includes("5h") ? QL.w5h : (win.includes("week") ? QL.wWeek : (bk.displayName || win));
+        const cd = pct < 100 ? formatShortCountdown(bk.resetTime) : "";
+        const color = quotaBarColor(pct);
+
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.15;";
+        if (bk.description) row.title = (g.description ? g.description + "\n" : "") + bk.description;
+
+        const lbl = document.createElement("span");
+        lbl.style.cssText = "flex:0 0 34px;opacity:0.68;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+        lbl.textContent = winLabel;
+
+        const track = document.createElement("div");
+        track.style.cssText = "flex:1 1 auto;height:5px;border-radius:999px;background:rgba(148,163,184,0.22);overflow:hidden;";
+        const fill = document.createElement("div");
+        fill.style.cssText = `height:100%;width:${pct}%;border-radius:999px;background:${color};transition:width 260ms ease;`;
+        track.appendChild(fill);
+
+        const val = document.createElement("span");
+        val.style.cssText = `flex:0 0 auto;min-width:30px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:${pct <= 15 ? "#ef4444" : "inherit"};opacity:${pct <= 15 ? "1" : "0.86"};`;
+        val.textContent = pct + "%";
+
+        row.appendChild(lbl);
+        row.appendChild(track);
+        row.appendChild(val);
+
+        if (cd) {
+          const cdEl = document.createElement("span");
+          cdEl.style.cssText = "flex:0 0 auto;font-size:10px;opacity:0.5;font-variant-numeric:tabular-nums;";
+          cdEl.textContent = cd;
+          row.appendChild(cdEl);
+        }
+
+        grpWrap.appendChild(row);
+      });
+
+      body.appendChild(grpWrap);
+    });
+  }
+
+  async function fetchQuotaSummary(forceRefresh) {
+    if (quotaState.loading) return;
+    quotaState.loading = true;
+    quotaState.error = "";
+    renderQuotaCard();
+    try {
+      const res = await fetch("/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "Connect-Protocol-Version": "1"
+        },
+        body: JSON.stringify({ forceRefresh: !!forceRefresh })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const groups = data && data.response && Array.isArray(data.response.groups) ? data.response.groups : [];
+      quotaState.groups = groups;
+      quotaState.lastFetchedAt = Date.now();
+    } catch (_) {
+      if (!quotaState.groups.length) quotaState.error = QL.unavailable;
+    } finally {
+      quotaState.loading = false;
+      renderQuotaCard();
+    }
+  }
+
+  function mountFooterButton() {
+    if (document.getElementById("mgy-desktop-sidebar-extras")) return true;
+    const row = document.getElementById("mgy-desktop-footer-row");
+    if (!row || !row.parentElement) return false;
+
+    const extras = document.createElement("div");
+    extras.id = "mgy-desktop-sidebar-extras";
+    extras.setAttribute("data-mgy-ai-ui", "1");
+    extras.style.cssText = "display:flex;flex-direction:column;gap:4px;width:100%;margin-bottom:4px;user-select:none;";
+
+    // 1. Model Remaining Quota Card (right above AI Translate & System Settings)
+    const quotaCard = document.createElement("div");
+    quotaCard.id = "mgy-desktop-quota-card";
+    quotaCard.style.cssText = "border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:7px 9px;background:rgba(148,163,184,0.05);display:flex;flex-direction:column;gap:6px;";
+
+    const qHdr = document.createElement("div");
+    qHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+
+    const qTitleBtn = document.createElement("button");
+    qTitleBtn.type = "button";
+    qTitleBtn.style.cssText = "display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 auto;background:transparent;border:none;padding:0;color:inherit;cursor:pointer;text-align:left;font-size:11.5px;font-weight:600;opacity:0.85;";
+    const qChevron = document.createElement("span");
+    qChevron.id = "mgy-desktop-quota-chevron";
+    qChevron.style.cssText = "font-size:9px;opacity:0.65;transition:transform 160ms ease;display:inline-block;";
+    qChevron.textContent = "▾";
+    if (quotaState.collapsed) qChevron.style.transform = "rotate(-90deg)";
+    const qTitleTxt = document.createElement("span");
+    qTitleTxt.textContent = QL.title;
+    const qSummary = document.createElement("span");
+    qSummary.id = "mgy-desktop-quota-summary";
+    qSummary.style.cssText = "font-size:10.5px;font-weight:500;opacity:0.65;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:none;";
+    qTitleBtn.appendChild(qChevron);
+    qTitleBtn.appendChild(qTitleTxt);
+    qTitleBtn.appendChild(qSummary);
+    qTitleBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      quotaState.collapsed = !quotaState.collapsed;
+      try { localStorage.setItem(QUOTA_COLLAPSE_KEY, quotaState.collapsed ? "1" : "0"); } catch (_) {}
+      qChevron.style.transform = quotaState.collapsed ? "rotate(-90deg)" : "";
+      renderQuotaCard();
+    });
+
+    const qRefresh = document.createElement("button");
+    qRefresh.id = "mgy-desktop-quota-refresh";
+    qRefresh.type = "button";
+    qRefresh.title = QL.refresh;
+    qRefresh.style.cssText = "flex:0 0 auto;background:transparent;border:none;color:inherit;opacity:0.72;cursor:pointer;padding:1px 4px;border-radius:5px;font-size:12px;line-height:1;";
+    qRefresh.textContent = "↻";
+    qRefresh.addEventListener("mouseenter", () => { qRefresh.style.opacity = "1"; qRefresh.style.background = "rgba(148,163,184,0.14)"; });
+    qRefresh.addEventListener("mouseleave", () => { qRefresh.style.opacity = "0.72"; qRefresh.style.background = "transparent"; });
+    qRefresh.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      fetchQuotaSummary(true);
+    });
+
+    qHdr.appendChild(qTitleBtn);
+    qHdr.appendChild(qRefresh);
+
+    const qBody = document.createElement("div");
+    qBody.id = "mgy-desktop-quota-body";
+    qBody.style.cssText = "display:flex;flex-direction:column;gap:7px;";
+
+    quotaCard.appendChild(qHdr);
+    quotaCard.appendChild(qBody);
+
+    // 2. Dedicated Full-Width AI Translate Row (sits cleanly above System Settings, zero crowding!)
+    const btn = document.createElement("button");
+    btn.id = "mgy-desktop-ai-btn";
+    btn.type = "button";
+    btn.style.cssText = "width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:transparent;color:inherit;opacity:0.86;border:none;border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.25;cursor:pointer;text-align:left;transition:background 120ms ease,opacity 120ms ease;";
+
+    const leftWrap = document.createElement("span");
+    leftWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
+    leftWrap.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;opacity:0.82;"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`;
+    const txt = document.createElement("span");
+    txt.textContent = L.btnLabel;
+    leftWrap.appendChild(txt);
+
+    const rightWrap = document.createElement("span");
+    rightWrap.style.cssText = "display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font-size:11px;opacity:0.72;";
+    const dot = document.createElement("span");
+    dot.id = "mgy-desktop-ai-dot";
+    dot.style.cssText = "width:6px;height:6px;border-radius:999px;background:#64748b;display:inline-block;";
+    const tag = document.createElement("span");
+    tag.id = "mgy-desktop-ai-tag";
+    tag.textContent = shortEngineTag();
+    rightWrap.appendChild(dot);
+    rightWrap.appendChild(tag);
+
+    btn.appendChild(leftWrap);
+    btn.appendChild(rightWrap);
+    btn.addEventListener("mouseenter", () => { btn.style.opacity = "1"; btn.style.background = "rgba(148,163,184,0.12)"; });
+    btn.addEventListener("mouseleave", () => { btn.style.opacity = "0.86"; btn.style.background = "transparent"; });
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openModal();
+    });
+
+    extras.appendChild(quotaCard);
+    extras.appendChild(btn);
+    row.parentElement.insertBefore(extras, row);
+
+    updateFooterButtonDot();
+    renderQuotaCard();
+    if (!quotaState.lastFetchedAt || Date.now() - quotaState.lastFetchedAt > 180000) {
+      fetchQuotaSummary(false);
+    }
+    return true;
+  }
+
+  function isDarkTheme() {
+    const html = document.documentElement;
+    if (html.classList.contains("dark")) return true;
+    const cs = getComputedStyle(document.body).backgroundColor || "";
+    const m = cs.match(/\d+/g);
+    if (m && m.length >= 3) {
+      return (Number(m[0]) + Number(m[1]) + Number(m[2])) / 3 < 128;
+    }
+    return true;
+  }
+
+  function ensureModalStyles() {
+    if (document.getElementById("mgy-desktop-ai-styles")) return;
+    const style = document.createElement("style");
+    style.id = "mgy-desktop-ai-styles";
+    style.textContent = `
+      #mgy-ai-backdrop { position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,0.58);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px; }
+      #mgy-ai-modal { width:min(760px,96vw);max-height:88vh;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,0.45);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px; }
+      #mgy-ai-modal.dark { background:#18181b;color:#f4f4f5;border:1px solid rgba(255,255,255,0.12); }
+      #mgy-ai-modal.light { background:#ffffff;color:#18181b;border:1px solid rgba(0,0,0,0.12); }
+      .mgy-ai-hdr { display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid rgba(148,163,184,0.18); }
+      .mgy-ai-tabs { display:flex;gap:6px;padding:10px 18px 0;border-bottom:1px solid rgba(148,163,184,0.16); }
+      .mgy-ai-tab { background:transparent;border:none;color:inherit;opacity:0.65;padding:8px 12px;cursor:pointer;font-size:13px;font-weight:500;border-bottom:2px solid transparent; }
+      .mgy-ai-tab.active { opacity:1;border-bottom-color:#38bdf8; }
+      .mgy-ai-body { padding:16px 18px;overflow-y:auto;flex:1 1 auto;display:flex;flex-direction:column;gap:14px; }
+      .mgy-ai-card { border:1px solid rgba(148,163,184,0.2);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px; }
+      .mgy-ai-row { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+      .mgy-ai-label { font-weight:500;font-size:13px; }
+      .mgy-ai-sub { font-size:11.5px;opacity:0.65;margin-top:2px;line-height:1.4; }
+      .mgy-ai-input, .mgy-ai-select { width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(148,163,184,0.08);color:inherit;font-size:12.5px;outline:none; }
+      .mgy-ai-input:focus, .mgy-ai-select:focus { border-color:#38bdf8; }
+      .mgy-ai-chips { display:flex;flex-wrap:wrap;gap:6px; }
+      .mgy-ai-chip { padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,0.3);background:rgba(148,163,184,0.09);color:inherit;font-size:11.5px;cursor:pointer; }
+      .mgy-ai-chip.active { border-color:#38bdf8;background:rgba(56,189,248,0.18);color:#38bdf8; }
+      .mgy-ai-btn { padding:7px 13px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(148,163,184,0.12);color:inherit;font-size:12.5px;font-weight:500;cursor:pointer; }
+      .mgy-ai-btn.primary { background:#2563eb;border-color:#2563eb;color:#ffffff; }
+      .mgy-ai-btn.danger { color:#f87171;border-color:rgba(248,113,113,0.4); }
+      .mgy-ai-btn:disabled { opacity:0.5;cursor:not-allowed; }
+      .mgy-ai-log-item { border:1px solid rgba(148,163,184,0.18);border-radius:8px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;font-size:12px; }
+      .mgy-ai-badge { display:inline-block;padding:1px 6px;border-radius:5px;font-size:10.5px;font-weight:600; }
+      .mgy-ai-badge.ok { background:rgba(34,197,94,0.16);color:#22c55e; }
+      .mgy-ai-badge.cache { background:rgba(56,189,248,0.16);color:#38bdf8; }
+      .mgy-ai-badge.err { background:rgba(248,113,113,0.18);color:#f87171; }
+      .mgy-ai-badge.skip { background:rgba(148,163,184,0.18);color:#94a3b8; }
+      .mgy-ai-badge.mod { background:rgba(168,85,247,0.16);color:#c084fc;font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+      .mgy-ai-sample { font-size:11.5px;background:rgba(148,163,184,0.08);border-radius:6px;padding:5px 8px;line-height:1.45;word-break:break-word; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function openModal() {
+    ensureModalStyles();
+    closeModal();
+    state.modalOpen = true;
+    state.pendingClearKey = false;
+
+    const backdrop = document.createElement("div");
+    backdrop.id = "mgy-ai-backdrop";
+    backdrop.setAttribute("data-mgy-ai-ui", "1");
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) closeModal();
+    });
+
+    const modal = document.createElement("div");
+    modal.id = "mgy-ai-modal";
+    modal.className = isDarkTheme() ? "dark" : "light";
+
+    const hdr = document.createElement("div");
+    hdr.className = "mgy-ai-hdr";
+    const titleWrap = document.createElement("div");
+    titleWrap.innerHTML = `<div style="font-weight:600;font-size:15px;">${escHtml(L.modalTitle)}</div><div id="mgy-ai-active-engine-sub" style="font-size:11.5px;opacity:0.65;margin-top:2px;"></div>`;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "mgy-ai-btn";
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", closeModal);
+    hdr.appendChild(titleWrap);
+    hdr.appendChild(closeBtn);
+
+    const tabs = document.createElement("div");
+    tabs.className = "mgy-ai-tabs";
+    const tabSettings = document.createElement("button");
+    tabSettings.type = "button";
+    tabSettings.className = "mgy-ai-tab" + (state.activeTab === "settings" ? " active" : "");
+    tabSettings.textContent = L.tabSettings;
+    const tabLogs = document.createElement("button");
+    tabLogs.type = "button";
+    tabLogs.className = "mgy-ai-tab" + (state.activeTab === "logs" ? " active" : "");
+    tabLogs.textContent = L.tabLogs;
+
+    const body = document.createElement("div");
+    body.className = "mgy-ai-body";
+    body.id = "mgy-ai-modal-body";
+
+    tabSettings.addEventListener("click", () => {
+      state.activeTab = "settings";
+      tabSettings.classList.add("active");
+      tabLogs.classList.remove("active");
+      renderModalBody(body);
+    });
+    tabLogs.addEventListener("click", () => {
+      state.activeTab = "logs";
+      tabLogs.classList.add("active");
+      tabSettings.classList.remove("active");
+      renderModalBody(body);
+    });
+
+    tabs.appendChild(tabSettings);
+    tabs.appendChild(tabLogs);
+    modal.appendChild(hdr);
+    modal.appendChild(tabs);
+    modal.appendChild(body);
+    backdrop.appendChild(modal);
+    document.body.appendChild(backdrop);
+
+    loadPrefs().then(() => {
+      const sub = document.getElementById("mgy-ai-active-engine-sub");
+      if (sub) sub.textContent = state.modelName ? ("当前引擎：" + state.modelName + " · 目标语言：" + effectiveTargetLang()) : "";
+      if (state.modalOpen) renderModalBody(body);
+    });
+    renderModalBody(body);
+  }
+
+  function closeModal() {
+    state.modalOpen = false;
+    const existing = document.getElementById("mgy-ai-backdrop");
+    if (existing) existing.remove();
+  }
+
+  function escHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function renderModalBody(body) {
+    if (!body) return;
+    body.textContent = "";
+    const sub = document.getElementById("mgy-ai-active-engine-sub");
+    if (sub) {
+      sub.textContent = (state.modelName || "Antigravity Built-in") + " · " + effectiveTargetLang();
+    }
+    if (state.activeTab === "logs") {
+      renderLogsTab(body);
+    } else {
+      renderSettingsTab(body);
+    }
+  }
+
+  function renderSettingsTab(body) {
+    // 1. Toggles Card
+    const card1 = document.createElement("div");
+    card1.className = "mgy-ai-card";
+    card1.innerHTML = `<div style="font-weight:600;font-size:12.5px;opacity:0.8;">${escHtml(L.secToggles)}</div>`;
+
+    const toggleDefs = [
+      ["titleTranslateEnabled", L.tTitle, L.tTitleSub],
+      ["stepPlanTranslateEnabled", L.tStepPlan, L.tStepPlanSub],
+      ["focusTranslateEnabled", L.tFocus, L.tFocusSub],
+      ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub]
+    ];
+
+    toggleDefs.forEach(([key, title, subText]) => {
+      const row = document.createElement("label");
+      row.className = "mgy-ai-row";
+      row.style.cursor = "pointer";
+      const left = document.createElement("div");
+      left.innerHTML = `<div class="mgy-ai-label">${escHtml(title)}</div><div class="mgy-ai-sub">${escHtml(subText)}</div>`;
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = !!state.prefs[key];
+      chk.style.cssText = "width:17px;height:17px;cursor:pointer;flex:0 0 auto;";
+      chk.addEventListener("change", async () => {
+        const patch = {};
+        patch[key] = chk.checked;
+        await savePrefsPatch(patch);
+        state.cache.clear();
+        scheduleDomScan();
+      });
+      row.appendChild(left);
+      row.appendChild(chk);
+      card1.appendChild(row);
+    });
+
+    // Target language selector
+    const langRow = document.createElement("div");
+    langRow.className = "mgy-ai-row";
+    const langLeft = document.createElement("div");
+    langLeft.className = "mgy-ai-label";
+    langLeft.textContent = L.tLang;
+    const langSel = document.createElement("select");
+    langSel.className = "mgy-ai-select";
+    langSel.style.width = "200px";
+    [
+      ["", "跟随系统 / 自动"],
+      ["zh-Hans", "简体中文 (zh-Hans)"],
+      ["zh-Hant", "繁體中文 (zh-Hant)"],
+      ["ja", "日本語 (ja)"],
+      ["ko", "한국어 (ko)"],
+      ["en", "English (en)"]
+    ].forEach(([val, label]) => {
+      const o = document.createElement("option");
+      o.value = val;
+      o.textContent = label;
+      langSel.appendChild(o);
+    });
+    langSel.value = state.prefs.titleTranslateLang || "";
+    langSel.addEventListener("change", async () => {
+      await savePrefsPatch({ titleTranslateLang: langSel.value });
+      state.cache.clear();
+      scheduleDomScan();
+    });
+    langRow.appendChild(langLeft);
+    langRow.appendChild(langSel);
+    card1.appendChild(langRow);
+    body.appendChild(card1);
+
+    // 2. Engine Card
+    const card2 = document.createElement("div");
+    card2.className = "mgy-ai-card";
+    card2.innerHTML = `<div style="font-weight:600;font-size:12.5px;opacity:0.8;">${escHtml(L.secEngine)}</div>`;
+
+    const providers = state.providers.length ? state.providers : [
+      { id: "builtin", name: "Antigravity 内置（默认）", defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false },
+      { id: "openai", name: "OpenAI 兼容接口", defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+        { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
+      ] }
+    ];
+
+    let curMode = (state.prefs.engineMode || "builtin").toLowerCase();
+    const provSel = document.createElement("select");
+    provSel.className = "mgy-ai-select";
+    providers.forEach((p) => {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name || p.id;
+      provSel.appendChild(o);
+    });
+    provSel.value = providers.some((p) => p.id === curMode) ? curMode : "builtin";
+
+    const provRow = document.createElement("div");
+    provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.provider)}</div>`;
+    provRow.appendChild(provSel);
+    card2.appendChild(provRow);
+
+    const customWrap = document.createElement("div");
+    customWrap.style.cssText = "display:flex;flex-direction:column;gap:10px;";
+
+    const presetsWrap = document.createElement("div");
+    const baseInput = document.createElement("input");
+    baseInput.className = "mgy-ai-input";
+    baseInput.value = state.prefs.customBaseUrl || "";
+    const keyInput = document.createElement("input");
+    keyInput.className = "mgy-ai-input";
+    keyInput.type = "password";
+    keyInput.autocomplete = "off";
+    const keyInfoRow = document.createElement("div");
+    keyInfoRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;font-size:11.5px;opacity:0.75;margin-top:4px;";
+    const modelInput = document.createElement("input");
+    modelInput.className = "mgy-ai-input";
+    modelInput.value = state.prefs.customModel || "";
+    const recChipsWrap = document.createElement("div");
+    recChipsWrap.className = "mgy-ai-chips";
+    const remoteModelsWrap = document.createElement("div");
+    remoteModelsWrap.className = "mgy-ai-chips";
+    remoteModelsWrap.style.maxHeight = "120px";
+    remoteModelsWrap.style.overflowY = "auto";
+
+    function currentSpec() {
+      return providers.find((p) => p.id === provSel.value) || providers[0];
+    }
+
+    function syncCustomFields(fromProviderChange) {
+      const spec = currentSpec();
+      const isBuiltin = !spec || spec.id === "builtin";
+      customWrap.style.display = isBuiltin ? "none" : "flex";
+      if (isBuiltin) return;
+      if (fromProviderChange) {
+        baseInput.value = spec.defaultBaseUrl || "";
+        modelInput.value = spec.defaultModel || "";
+      }
+      baseInput.placeholder = spec.defaultBaseUrl || "";
+      keyInput.placeholder = state.hasCustomApiKey && !state.pendingClearKey ? (L.apiKeySaved + state.maskedApiKey) : (spec.keyPlaceholder || "API Key");
+      modelInput.placeholder = spec.defaultModel || "";
+
+      presetsWrap.textContent = "";
+      if (Array.isArray(spec.endpointPresets) && spec.endpointPresets.length) {
+        const lbl = document.createElement("div");
+        lbl.className = "mgy-ai-sub";
+        lbl.style.marginBottom = "4px";
+        lbl.textContent = L.presets;
+        presetsWrap.appendChild(lbl);
+        const chips = document.createElement("div");
+        chips.className = "mgy-ai-chips";
+        spec.endpointPresets.forEach((ep) => {
+          const c = document.createElement("button");
+          c.type = "button";
+          c.className = "mgy-ai-chip" + ((baseInput.value || "").trim() === ep.baseUrl ? " active" : "");
+          c.textContent = ep.label;
+          c.addEventListener("click", () => {
+            baseInput.value = ep.baseUrl;
+            if (!modelInput.value.trim() || spec.endpointPresets.some((x) => x.defaultModel === modelInput.value.trim())) {
+              modelInput.value = ep.defaultModel || "";
+            }
+            syncCustomFields(false);
+          });
+          chips.appendChild(c);
+        });
+        presetsWrap.appendChild(chips);
+      }
+
+      keyInfoRow.textContent = "";
+      if (state.hasCustomApiKey && !state.pendingClearKey) {
+        const s = document.createElement("span");
+        s.textContent = L.apiKeySaved + state.maskedApiKey;
+        const clr = document.createElement("button");
+        clr.type = "button";
+        clr.className = "mgy-ai-chip";
+        clr.textContent = L.apiKeyClear;
+        clr.addEventListener("click", () => {
+          state.pendingClearKey = true;
+          keyInput.value = "";
+          syncCustomFields(false);
+        });
+        keyInfoRow.appendChild(s);
+        keyInfoRow.appendChild(clr);
+      }
+
+      recChipsWrap.textContent = "";
+      if (Array.isArray(spec.recommendedModels)) {
+        spec.recommendedModels.forEach((mId) => {
+          const c = document.createElement("button");
+          c.type = "button";
+          c.className = "mgy-ai-chip" + (modelInput.value.trim() === mId ? " active" : "");
+          c.textContent = mId;
+          c.addEventListener("click", () => {
+            modelInput.value = mId;
+            syncCustomFields(false);
+          });
+          recChipsWrap.appendChild(c);
+        });
+      }
+    }
+
+    const baseGroup = document.createElement("div");
+    baseGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.baseUrl)}</div>`;
+    baseGroup.appendChild(baseInput);
+
+    const keyGroup = document.createElement("div");
+    keyGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.apiKey)}</div>`;
+    keyGroup.appendChild(keyInput);
+    keyGroup.appendChild(keyInfoRow);
+
+    const modelGroup = document.createElement("div");
+    const modelHdr = document.createElement("div");
+    modelHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;";
+    modelHdr.innerHTML = `<span class="mgy-ai-sub">${escHtml(L.modelId)}</span>`;
+    const fetchBtn = document.createElement("button");
+    fetchBtn.type = "button";
+    fetchBtn.className = "mgy-ai-chip";
+    fetchBtn.textContent = L.fetchModels;
+    fetchBtn.addEventListener("click", async () => {
+      fetchBtn.disabled = true;
+      fetchBtn.textContent = L.fetching;
+      remoteModelsWrap.textContent = "";
+      try {
+        const res = await fetch("/gateway/ai-assist/models", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            engineMode: provSel.value,
+            customBaseUrl: baseInput.value.trim(),
+            customApiKey: keyInput.value.trim()
+          })
+        });
+        const data = await res.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        if (data.error) {
+          remoteModelsWrap.innerHTML = `<span style="color:#f87171;font-size:11.5px;">${escHtml(data.error)}</span>`;
+        } else if (!models.length) {
+          remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub">未返回模型</span>`;
+        } else {
+          models.slice(0, 40).forEach((m) => {
+            const c = document.createElement("button");
+            c.type = "button";
+            c.className = "mgy-ai-chip" + (modelInput.value.trim() === m.id ? " active" : "");
+            c.textContent = m.id;
+            c.addEventListener("click", () => {
+              modelInput.value = m.id;
+              syncCustomFields(false);
+            });
+            remoteModelsWrap.appendChild(c);
+          });
+        }
+      } catch (err) {
+        remoteModelsWrap.innerHTML = `<span style="color:#f87171;font-size:11.5px;">${escHtml(err.message)}</span>`;
+      } finally {
+        fetchBtn.disabled = false;
+        fetchBtn.textContent = L.fetchModels;
+      }
+    });
+    modelHdr.appendChild(fetchBtn);
+    modelGroup.appendChild(modelHdr);
+    modelGroup.appendChild(modelInput);
+    modelGroup.appendChild(recChipsWrap);
+    modelGroup.appendChild(remoteModelsWrap);
+
+    customWrap.appendChild(presetsWrap);
+    customWrap.appendChild(baseGroup);
+    customWrap.appendChild(keyGroup);
+    customWrap.appendChild(modelGroup);
+    card2.appendChild(customWrap);
+
+    provSel.addEventListener("change", () => syncCustomFields(true));
+    syncCustomFields(false);
+
+    // Actions row + result feedback
+    const feedback = document.createElement("div");
+    feedback.style.cssText = "font-size:12px;line-height:1.45;min-height:18px;";
+
+    const actRow = document.createElement("div");
+    actRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "mgy-ai-btn primary";
+    saveBtn.textContent = L.saveBtn;
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      feedback.textContent = "";
+      try {
+        const mode = provSel.value;
+        const patch = {
+          engineMode: mode === "builtin" ? "" : mode,
+          customBaseUrl: mode === "builtin" ? "" : baseInput.value.trim(),
+          customModel: mode === "builtin" ? "" : modelInput.value.trim()
+        };
+        if (state.pendingClearKey) {
+          patch.customApiKey = "";
+        } else if (keyInput.value.trim()) {
+          patch.customApiKey = keyInput.value.trim();
+        }
+        await savePrefsPatch(patch);
+        state.pendingClearKey = false;
+        keyInput.value = "";
+        state.cache.clear();
+        syncCustomFields(false);
+        feedback.style.color = "#22c55e";
+        feedback.textContent = "✓ " + L.savedOk + (state.modelName ? (" (" + state.modelName + ")") : "");
+        scheduleDomScan();
+      } catch (err) {
+        feedback.style.color = "#f87171";
+        feedback.textContent = "✗ " + err.message;
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    const testBtn = document.createElement("button");
+    testBtn.type = "button";
+    testBtn.className = "mgy-ai-btn";
+    testBtn.textContent = L.testBtn;
+    testBtn.addEventListener("click", async () => {
+      testBtn.disabled = true;
+      testBtn.textContent = L.testing;
+      feedback.style.color = "inherit";
+      feedback.textContent = "";
+      const t0 = performance.now();
+      try {
+        const sample = "Reading configuration files and verifying step translation.";
+        const out = await callTranslateAPI("desktop.settings_test", "thought", [{ id: "t1", text: sample }], true);
+        const ms = Math.round(performance.now() - t0);
+        const tr = out && out.t1;
+        if (tr) {
+          feedback.style.color = "#22c55e";
+          feedback.textContent = `✓ (${ms}ms · ${state.modelName || "engine"}) ${tr}`;
+        } else {
+          feedback.style.color = "#f59e0b";
+          feedback.textContent = `⚠ (${ms}ms) 未返回译文，请切到「${L.tabLogs}」查看详细原因。`;
+        }
+      } catch (err) {
+        feedback.style.color = "#f87171";
+        feedback.textContent = "✗ " + err.message;
+      } finally {
+        testBtn.disabled = false;
+        testBtn.textContent = L.testBtn;
+      }
+    });
+
+    actRow.appendChild(saveBtn);
+    actRow.appendChild(testBtn);
+    card2.appendChild(actRow);
+    card2.appendChild(feedback);
+    body.appendChild(card2);
+  }
+
+  async function savePrefsPatch(patch) {
+    const res = await fetch("/gateway/ai-assist/prefs", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      throw new Error(txt || ("HTTP " + res.status));
+    }
+    const data = await res.json();
+    applyStatusPayload(data);
+    updateFooterButtonDot();
+    const sub = document.getElementById("mgy-ai-active-engine-sub");
+    if (sub) sub.textContent = (state.modelName || "Antigravity Built-in") + " · " + effectiveTargetLang();
+  }
+
+  function renderLogsTab(body) {
+    const controls = document.createElement("div");
+    controls.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+
+    const statusSel = document.createElement("select");
+    statusSel.className = "mgy-ai-select";
+    statusSel.style.width = "140px";
+    [
+      ["", L.logsStatusAll],
+      ["error", L.logsStatusErr],
+      ["cache_hit", L.logsStatusCache]
+    ].forEach(([v, l]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = l;
+      statusSel.appendChild(o);
+    });
+    statusSel.value = state.logStatusFilter;
+
+    const btnWrap = document.createElement("div");
+    btnWrap.style.cssText = "display:flex;gap:6px;";
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.className = "mgy-ai-btn";
+    refreshBtn.textContent = L.logsRefresh;
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "mgy-ai-btn danger";
+    clearBtn.textContent = L.logsClear;
+    btnWrap.appendChild(refreshBtn);
+    btnWrap.appendChild(clearBtn);
+    controls.appendChild(statusSel);
+    controls.appendChild(btnWrap);
+
+    const chipsWrap = document.createElement("div");
+    chipsWrap.className = "mgy-ai-chips";
+
+    const listWrap = document.createElement("div");
+    listWrap.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+
+    const note = document.createElement("div");
+    note.className = "mgy-ai-sub";
+    note.textContent = L.logsNote;
+
+    body.appendChild(controls);
+    body.appendChild(chipsWrap);
+    body.appendChild(listWrap);
+    body.appendChild(note);
+
+    async function loadLogs() {
+      listWrap.innerHTML = `<div class="mgy-ai-sub">Loading...</div>`;
+      const params = new URLSearchParams({ limit: "100" });
+      if (state.logModuleFilter) params.set("module", state.logModuleFilter);
+      if (state.logStatusFilter) params.set("status", state.logStatusFilter);
+      try {
+        const res = await fetch("/gateway/ai-assist/logs?" + params.toString(), { credentials: "same-origin" });
+        const data = await res.json();
+        chipsWrap.textContent = "";
+        const allChip = document.createElement("button");
+        allChip.type = "button";
+        allChip.className = "mgy-ai-chip" + (!state.logModuleFilter ? " active" : "");
+        allChip.textContent = `${L.logsFilterAll} (${data.total || 0})`;
+        allChip.addEventListener("click", () => {
+          state.logModuleFilter = "";
+          loadLogs();
+        });
+        chipsWrap.appendChild(allChip);
+
+        const byMod = data.byModule || {};
+        Object.keys(byMod).sort().forEach((mod) => {
+          const c = document.createElement("button");
+          c.type = "button";
+          c.className = "mgy-ai-chip" + (state.logModuleFilter === mod ? " active" : "");
+          c.textContent = `${mod} (${byMod[mod]})`;
+          c.addEventListener("click", () => {
+            state.logModuleFilter = mod;
+            loadLogs();
+          });
+          chipsWrap.appendChild(c);
+        });
+
+        listWrap.textContent = "";
+        const entries = Array.isArray(data.entries) ? data.entries : [];
+        if (!entries.length) {
+          listWrap.innerHTML = `<div class="mgy-ai-sub" style="padding:16px 0;text-align:center;">${escHtml(L.logsEmpty)}</div>`;
+          return;
+        }
+        entries.forEach((e) => {
+          const item = document.createElement("div");
+          item.className = "mgy-ai-log-item";
+          const stClass = e.status === "ok" || e.status === "fallback_ok" ? "ok" : (e.status === "cache_hit" ? "cache" : (e.status === "error" ? "err" : "skip"));
+          const timeStr = e.timestamp ? new Date(e.timestamp).toLocaleTimeString() : "";
+          const metaParts = [
+            e.client || "gateway",
+            e.model || e.provider || "",
+            e.durationMs != null ? (e.durationMs + "ms") : "",
+            `译 ${e.translated || 0}/${e.requested || 0}` + (e.cacheHits ? ` (缓存 ${e.cacheHits})` : "")
+          ].filter(Boolean);
+
+          item.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="mgy-ai-badge mod">${escHtml(e.module || e.category || "")}</span>
+                <span class="mgy-ai-badge ${stClass}">${escHtml(e.status || "")}</span>
+                ${e.kind ? `<span class="mgy-ai-sub">${escHtml(e.kind)}</span>` : ""}
+              </div>
+              <span class="mgy-ai-sub">${escHtml(timeStr)}</span>
+            </div>
+            <div class="mgy-ai-sub">${escHtml(metaParts.join(" · "))}</div>
+            ${e.error ? `<div style="color:#f87171;font-size:11.5px;">${escHtml(e.error)}</div>` : ""}
+          `;
+          if (Array.isArray(e.samples) && e.samples.length) {
+            e.samples.forEach((sm) => {
+              const sEl = document.createElement("div");
+              sEl.className = "mgy-ai-sample";
+              sEl.innerHTML = `<div style="opacity:0.7;">${escHtml(sm.source || "")}</div>` +
+                (sm.translated ? `<div style="margin-top:2px;">→ ${escHtml(sm.translated)}</div>` : "");
+              item.appendChild(sEl);
+            });
+          }
+          listWrap.appendChild(item);
+        });
+      } catch (err) {
+        listWrap.innerHTML = `<div style="color:#f87171;">${escHtml(err.message)}</div>`;
+      }
+    }
+
+    statusSel.addEventListener("change", () => {
+      state.logStatusFilter = statusSel.value;
+      loadLogs();
+    });
+    refreshBtn.addEventListener("click", loadLogs);
+    clearBtn.addEventListener("click", async () => {
+      await fetch("/gateway/ai-assist/logs", { method: "DELETE", credentials: "same-origin" });
+      state.logModuleFilter = "";
+      loadLogs();
+    });
+    loadLogs();
+  }
+
+  // ---- Boot & Observers ----
+
+  function start() {
+    loadPrefs();
+    mountFooterButton();
+
+    const obs = new MutationObserver((mutations) => {
+      if (!document.getElementById("mgy-desktop-sidebar-extras")) {
+        mountFooterButton();
+      }
+      for (let i = 0; i < mutations.length; i++) {
+        const t = mutations[i].target;
+        if (t && t.nodeType === 3) {
+          const rec = state.textOrigMap.get(t);
+          if (rec && t.nodeValue === rec.tr) continue;
+        }
+        if (t && t.nodeType === 1 && t.closest && t.closest('[data-mgy-ai-ui="1"]')) {
+          continue;
+        }
+        scheduleDomScan();
+        break;
+      }
+    });
+    obs.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["aria-expanded"]
+    });
+
+    // Track explicit user clicks on thinking triggers & general tab activity so idle/background
+    // autonomous runs never spam DeepSeek with hundreds of unviewed thinking blocks.
+    let scrollScanTimer = null;
+    const markActivity = () => {
+      state.lastUserActivityAt = Date.now();
+    };
+    document.addEventListener("pointerdown", (ev) => {
+      markActivity();
+      const trig = ev.target && ev.target.closest ? ev.target.closest('[data-testid="thinking-collapsible-trigger"]') : null;
+      if (trig) {
+        // Clicking a collapsed trigger marks it as explicitly user-expanded
+        if (trig.getAttribute("aria-expanded") !== "true") {
+          state.userExpandedTriggers.add(trig);
+        } else {
+          state.userExpandedTriggers.delete(trig);
+        }
+      }
+    }, { capture: true, passive: true });
+    document.addEventListener("keydown", markActivity, { passive: true });
+    document.addEventListener("wheel", () => {
+      markActivity();
+      if (!scrollScanTimer) {
+        scrollScanTimer = setTimeout(() => { scrollScanTimer = null; scheduleDomScan(); }, 280);
+      }
+    }, { passive: true });
+    document.addEventListener("scroll", () => {
+      markActivity();
+      if (!scrollScanTimer) {
+        scrollScanTimer = setTimeout(() => { scrollScanTimer = null; scheduleDomScan(); }, 280);
+      }
+    }, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        markActivity();
+        scheduleDomScan();
+        if (Date.now() - quotaState.lastFetchedAt > 120000) {
+          fetchQuotaSummary(false);
+        }
+      }
+    });
+
+    // Periodically refresh title auto-translate hook & quota bar when tab is visible
+    setInterval(() => {
+      if (document.visibilityState === "visible") {
+        maybeKickTitleSync();
+        if (Date.now() - quotaState.lastFetchedAt > 180000) {
+          fetchQuotaSummary(false);
+        } else {
+          renderQuotaCard();
+        }
+      }
+    }, 60000);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
+})();

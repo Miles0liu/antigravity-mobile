@@ -98,7 +98,7 @@ func ClearDesktopStaticCache() {
 }
 
 func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
-	localized := localizeMainJSCheckedForLang(rawUpstream, lang)
+	localized := localizeMainJSCheckedForLang(patchDesktopConversationOrder(rawUpstream, lang), lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
 
@@ -462,7 +462,8 @@ func desktopConnectingSplashHTML(lang string) []byte {
 func desktopTextInterceptorJS(lang string) string {
 	switch i18n.NormalizeLang(lang) {
 	case i18n.LangZh:
-		return `      // High-performance O(1) text node and attribute interceptor for dynamic Chinese strings
+		return `      // High-performance O(1) text node, textContent, and attribute interceptor for dynamic Chinese strings
+      // (also localizes server-sent quota, tier, and Mendel display strings arriving via /connect-websocket)
       (() => {
         const dict = {
           "Ask anything, @ to mention, / for actions": "输入任意内容，@ 提及，/ 触发指令",
@@ -482,31 +483,101 @@ func desktopTextInterceptorJS(lang string) string {
           "Pin": "置顶",
           "Unpin": "取消置顶",
           "Delete": "删除",
-          "Rename": "重命名"
+          "Rename": "重命名",
+          "Knowledge Work": "知识工作模式",
+          "Simplified interface for research, writing, and everyday tasks.": "精简界面，适合调研、写作与日常任务。",
+          "Software Engineering": "软件工程模式",
+          "Full interface for coding, developer tools, and managing agents.": "完整界面，适合编程、开发工具与多智能体管理。",
+          "Gemini Models": "Gemini 模型群",
+          "Claude and GPT models": "Claude 与 GPT 模型群",
+          "Weekly Limit Remaining": "每周剩余额度",
+          "Five Hour Limit Remaining": "5 小时剩余额度",
+          "Notice": "提示",
+          "You are subscribed to the best Google AI plan.": "您已订阅最高级别的 Google AI 套餐。",
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "同一分组内的模型共享每周额度与 5 小时额度。额度按 Token 成本等比例消耗，因此任务越短或使用越经济的模型，额度可用越久。5 小时额度用于平滑整体需求、在所有用户间公平分配全球算力，而每周额度则与您的个人套餐直接挂钩。"
         };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reAvailCredits = /^Available AI credits: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "天", hour: "小时", minute: "分钟", second: "秒" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + " " + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          const c0 = tr.charCodeAt(0);
+          if (c0 === 89) { // 'Y'
+            if ((m = reQuotaUsed.exec(tr))) {
+              const amt = m[1] === "all" ? "全部" : "部分";
+              const kind = m[2] === "weekly" ? "每周" : "5 小时";
+              return text.replace(tr, "您已使用" + amt + " " + kind + "额度，将在 " + fmtDur(m[3]) + " 后完全刷新。");
+            }
+            if ((m = reYourPlan.exec(tr))) {
+              return text.replace(tr, "当前套餐：" + m[1]);
+            }
+          } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) { // 'M'
+            return text.replace(tr, "该分组包含的模型：" + m[1]);
+          } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) { // 'A'
+            return text.replace(tr, "可用 AI 点数：" + m[1]);
+          }
+          return text;
+        }
+        function isSafeEl(el) {
+          if (!el) return true;
+          const t = el.tagName;
+          return t !== "CODE" && t !== "PRE" && t !== "TEXTAREA" && t !== "INPUT" && t !== "SCRIPT" && t !== "STYLE";
+        }
         const origCreateText = document.createTextNode.bind(document);
         document.createTextNode = function(text) {
-          if (typeof text === 'string') {
-            const tr = text.trim();
-            if (dict[tr]) {
-              text = text.replace(tr, dict[tr]);
-            }
-          }
-          return origCreateText(text);
+          return origCreateText(translateText(text));
         };
+        const nvDesc = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue");
+        if (nvDesc && nvDesc.set && nvDesc.configurable) {
+          Object.defineProperty(Node.prototype, "nodeValue", {
+            configurable: true,
+            enumerable: nvDesc.enumerable,
+            get: nvDesc.get,
+            set: function(val) {
+              if (this.nodeType === 3 && typeof val === "string" && isSafeEl(this.parentElement)) {
+                val = translateText(val);
+              }
+              return nvDesc.set.call(this, val);
+            }
+          });
+        }
+        const tcDesc = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+        if (tcDesc && tcDesc.set && tcDesc.configurable) {
+          Object.defineProperty(Node.prototype, "textContent", {
+            configurable: true,
+            enumerable: tcDesc.enumerable,
+            get: tcDesc.get,
+            set: function(val) {
+              if (typeof val === "string" && val.length > 0 && val.length <= 520) {
+                if ((this.nodeType === 1 && isSafeEl(this)) || (this.nodeType === 3 && isSafeEl(this.parentElement))) {
+                  val = translateText(val);
+                }
+              }
+              return tcDesc.set.call(this, val);
+            }
+          });
+        }
         const origSetAttr = Element.prototype.setAttribute;
         Element.prototype.setAttribute = function(name, val) {
-          if (typeof val === 'string' && (name === 'placeholder' || name === 'title' || name === 'aria-label')) {
-            const tr = val.trim();
-            if (dict[tr]) {
-              val = val.replace(tr, dict[tr]);
-            }
+          if (typeof val === "string" && (name === "placeholder" || name === "title" || name === "aria-label")) {
+            val = translateText(val);
           }
           return origSetAttr.call(this, name, val);
         };
       })();`
 	case i18n.LangZhHant:
-		return `      // High-performance O(1) text node and attribute interceptor for dynamic Traditional Chinese strings
+		return `      // High-performance O(1) text node, textContent, and attribute interceptor for dynamic Traditional Chinese strings
       (() => {
         const dict = {
           "Ask anything, @ to mention, / for actions": "輸入任意內容，@ 提及，/ 觸發指令",
@@ -526,31 +597,91 @@ func desktopTextInterceptorJS(lang string) string {
           "Pin": "釘選",
           "Unpin": "取消釘選",
           "Delete": "刪除",
-          "Rename": "重新命名"
+          "Rename": "重新命名",
+          "Knowledge Work": "知識工作模式",
+          "Simplified interface for research, writing, and everyday tasks.": "精簡介面，適合調研、寫作與日常任務。",
+          "Software Engineering": "軟體工程模式",
+          "Full interface for coding, developer tools, and managing agents.": "完整介面，適合程式開發、開發工具與多代理管理。",
+          "Gemini Models": "Gemini 模型群",
+          "Claude and GPT models": "Claude 與 GPT 模型群",
+          "Weekly Limit Remaining": "每週剩餘額度",
+          "Five Hour Limit Remaining": "5 小時剩餘額度",
+          "Notice": "提示",
+          "You are subscribed to the best Google AI plan.": "您已訂閱最高等級的 Google AI 方案。"
         };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "天", hour: "小時", minute: "分鐘", second: "秒" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + " " + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          if ((m = reQuotaUsed.exec(tr))) {
+            const amt = m[1] === "all" ? "全部" : "部分";
+            const kind = m[2] === "weekly" ? "每週" : "5 小時";
+            return text.replace(tr, "您已使用" + amt + " " + kind + "額度，將在 " + fmtDur(m[3]) + " 後完全重新整理。");
+          }
+          if ((m = reQuotaGroup.exec(tr))) return text.replace(tr, "該分組包含的模型：" + m[1]);
+          if ((m = reYourPlan.exec(tr))) return text.replace(tr, "目前方案：" + m[1]);
+          return text;
+        }
+        function isSafeEl(el) {
+          if (!el) return true;
+          const t = el.tagName;
+          return t !== "CODE" && t !== "PRE" && t !== "TEXTAREA" && t !== "INPUT" && t !== "SCRIPT" && t !== "STYLE";
+        }
         const origCreateText = document.createTextNode.bind(document);
         document.createTextNode = function(text) {
-          if (typeof text === 'string') {
-            const tr = text.trim();
-            if (dict[tr]) {
-              text = text.replace(tr, dict[tr]);
-            }
-          }
-          return origCreateText(text);
+          return origCreateText(translateText(text));
         };
+        const nvDesc = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue");
+        if (nvDesc && nvDesc.set && nvDesc.configurable) {
+          Object.defineProperty(Node.prototype, "nodeValue", {
+            configurable: true,
+            enumerable: nvDesc.enumerable,
+            get: nvDesc.get,
+            set: function(val) {
+              if (this.nodeType === 3 && typeof val === "string" && isSafeEl(this.parentElement)) {
+                val = translateText(val);
+              }
+              return nvDesc.set.call(this, val);
+            }
+          });
+        }
+        const tcDesc = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+        if (tcDesc && tcDesc.set && tcDesc.configurable) {
+          Object.defineProperty(Node.prototype, "textContent", {
+            configurable: true,
+            enumerable: tcDesc.enumerable,
+            get: tcDesc.get,
+            set: function(val) {
+              if (typeof val === "string" && val.length > 0 && val.length <= 520) {
+                if ((this.nodeType === 1 && isSafeEl(this)) || (this.nodeType === 3 && isSafeEl(this.parentElement))) {
+                  val = translateText(val);
+                }
+              }
+              return tcDesc.set.call(this, val);
+            }
+          });
+        }
         const origSetAttr = Element.prototype.setAttribute;
         Element.prototype.setAttribute = function(name, val) {
-          if (typeof val === 'string' && (name === 'placeholder' || name === 'title' || name === 'aria-label')) {
-            const tr = val.trim();
-            if (dict[tr]) {
-              val = val.replace(tr, dict[tr]);
-            }
+          if (typeof val === "string" && (name === "placeholder" || name === "title" || name === "aria-label")) {
+            val = translateText(val);
           }
           return origSetAttr.call(this, name, val);
         };
       })();`
 	case i18n.LangJa:
-		return `      // High-performance O(1) text node and attribute interceptor for dynamic Japanese strings
+		return `      // High-performance O(1) text node, textContent, and attribute interceptor for dynamic Japanese strings
       (() => {
         const dict = {
           "Ask anything, @ to mention, / for actions": "何でも質問、@ でメンション、/ でコマンド",
@@ -570,25 +701,85 @@ func desktopTextInterceptorJS(lang string) string {
           "Pin": "ピン留め",
           "Unpin": "ピン留め解除",
           "Delete": "削除",
-          "Rename": "名前を変更"
+          "Rename": "名前を変更",
+          "Knowledge Work": "ナレッジワーク",
+          "Simplified interface for research, writing, and everyday tasks.": "調査・執筆・日常タスク向けのシンプルな画面。",
+          "Software Engineering": "ソフトウェア開発",
+          "Full interface for coding, developer tools, and managing agents.": "コーディング・開発ツール・エージェント管理向けのフル画面。",
+          "Gemini Models": "Gemini モデル",
+          "Claude and GPT models": "Claude・GPT モデル",
+          "Weekly Limit Remaining": "週間残りクォータ",
+          "Five Hour Limit Remaining": "5時間残りクォータ",
+          "Notice": "お知らせ",
+          "You are subscribed to the best Google AI plan.": "最上位の Google AI プランにご加入中です。"
         };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "日", hour: "時間", minute: "分", second: "秒" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          if ((m = reQuotaUsed.exec(tr))) {
+            const amt = m[1] === "all" ? "すべて" : "一部";
+            const kind = m[2] === "weekly" ? "週間" : "5時間";
+            return text.replace(tr, kind + "枠の" + amt + "を使用しました。" + fmtDur(m[3]) + "後に完全リセットされます。");
+          }
+          if ((m = reQuotaGroup.exec(tr))) return text.replace(tr, "このグループのモデル：" + m[1]);
+          if ((m = reYourPlan.exec(tr))) return text.replace(tr, "現在のプラン：" + m[1]);
+          return text;
+        }
+        function isSafeEl(el) {
+          if (!el) return true;
+          const t = el.tagName;
+          return t !== "CODE" && t !== "PRE" && t !== "TEXTAREA" && t !== "INPUT" && t !== "SCRIPT" && t !== "STYLE";
+        }
         const origCreateText = document.createTextNode.bind(document);
         document.createTextNode = function(text) {
-          if (typeof text === 'string') {
-            const tr = text.trim();
-            if (dict[tr]) {
-              text = text.replace(tr, dict[tr]);
-            }
-          }
-          return origCreateText(text);
+          return origCreateText(translateText(text));
         };
+        const nvDesc = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue");
+        if (nvDesc && nvDesc.set && nvDesc.configurable) {
+          Object.defineProperty(Node.prototype, "nodeValue", {
+            configurable: true,
+            enumerable: nvDesc.enumerable,
+            get: nvDesc.get,
+            set: function(val) {
+              if (this.nodeType === 3 && typeof val === "string" && isSafeEl(this.parentElement)) {
+                val = translateText(val);
+              }
+              return nvDesc.set.call(this, val);
+            }
+          });
+        }
+        const tcDesc = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+        if (tcDesc && tcDesc.set && tcDesc.configurable) {
+          Object.defineProperty(Node.prototype, "textContent", {
+            configurable: true,
+            enumerable: tcDesc.enumerable,
+            get: tcDesc.get,
+            set: function(val) {
+              if (typeof val === "string" && val.length > 0 && val.length <= 520) {
+                if ((this.nodeType === 1 && isSafeEl(this)) || (this.nodeType === 3 && isSafeEl(this.parentElement))) {
+                  val = translateText(val);
+                }
+              }
+              return tcDesc.set.call(this, val);
+            }
+          });
+        }
         const origSetAttr = Element.prototype.setAttribute;
         Element.prototype.setAttribute = function(name, val) {
-          if (typeof val === 'string' && (name === 'placeholder' || name === 'title' || name === 'aria-label')) {
-            const tr = val.trim();
-            if (dict[tr]) {
-              val = val.replace(tr, dict[tr]);
-            }
+          if (typeof val === "string" && (name === "placeholder" || name === "title" || name === "aria-label")) {
+            val = translateText(val);
           }
           return origSetAttr.call(this, name, val);
         };
@@ -920,7 +1111,8 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
       })();
 ` + desktopTextInterceptorJS(lang) + "\n" + desktopLangSwitcherJS(lang, pref) + `
     </script>
-    <script>` + desktopThemePresetFixJS + desktopRPCMuxJS + `</script>`
+    <script>` + desktopThemePresetFixJS + desktopRPCMuxJS + `</script>
+    <script>` + desktopAIAssistScript(lang) + `</script>`
 	if reDesktopFavicon.MatchString(htmlStr) {
 		htmlStr = reDesktopFavicon.ReplaceAllString(htmlStr, multigravityIconsMeta)
 	} else {
