@@ -373,6 +373,19 @@ func parseStepDetailBatchResponse(raw string, expectedCount int) map[int]string 
 		T string `json:"t"`
 	}
 	if err := json.Unmarshal([]byte(jsonSlice), &arr); err != nil {
+		// Accept flat JSON string arrays ["...", "..."] emitted by lightweight local translation models (e.g. Hy-MT2-1.8B)
+		var strArr []string
+		if sErr := json.Unmarshal([]byte(jsonSlice), &strArr); sErr == nil && len(strArr) == expectedCount && expectedCount > 0 {
+			out := make(map[int]string, len(strArr))
+			for idx, rawItem := range strArr {
+				if t := strings.TrimSpace(rawItem); t != "" {
+					out[idx] = t
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
 		// Single-item plain-text fallback ONLY when output is genuine plain text (never truncated JSON / fenced code)
 		if expectedCount == 1 &&
 			!strings.HasPrefix(trimmedRaw, "```") &&
