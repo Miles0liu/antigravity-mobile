@@ -157,6 +157,9 @@ var l10nExactPatches = []staticReplacement{
 	{old: []byte(`,"Decorations")`), new: []byte(`,"附加标记")`)},
 	// Folder picker built-in labels
 	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"确定"`)},
+	{old: []byte(`"Searching older messages\u2026":"Loading older messages\u2026"`), new: []byte(`"正在查找更早的消息…":"正在加载更早的消息…"`)},
+	{old: []byte(`"Loading messages\u2026"`), new: []byte(`"正在加载消息…"`)},
+	{old: []byte(`"Loading newer messages\u2026"`), new: []byte(`"正在加载更新的消息…"`)},
 	{old: []byte(`"Controls whether terminal commands require your approval before running.\n\nNote: A change to this setting will only apply to new messages sent to the agent. In-progress responses will use the previous setting value."`), new: []byte(`"控制终端命令在执行前是否需要您的确认。\n\n注意：修改此设置仅对后续发送给智能体的新消息生效，进行中的回复仍沿用旧设置。"`)},
 }
 
@@ -179,6 +182,7 @@ var l10nPatches = []l10nPatch{
 	rx("`New ${", "`New \\$\\{(\\w+\\.capitalized)\\}\\.\\.\\.`", "`新建$${${1}}...`"),
 	rx("`Remove from ${", "`Remove from \\$\\{(\\w+\\.capitalized)\\}`", "`从$${${1}}中移除`"),
 	rx(`:"Pin"}`, `\?"(?:Unpin|取消置顶)":"Pin"\} \$\{(\w+\.capitalized)\}`, `?"取消置顶":"置顶"}$${${1}}`),
+	rx(`subagents`, "`\\$\\{(\\w+)\\?\"Starting\":\"Started\"\\} \\$\\{(\\w+\\.length)\\} subagents`", "`$${${1}?\"正在启动\":\"已启动\"} $${${2}} 个子智能体`"),
 	// Folder picker create-folder confirmation dialog (escaped unicode smart quotes in main.js)
 	rx(`does not exist. Would you like to create it?`, "`The folder \\\\u201c\\$\\{(\\w+)\\}\\\\u201d does not exist\\. Would you like to create it\\?`", "`文件夹“$${${1}}”不存在，是否创建？`"),
 	rx(`is a file, not a folder.`, "`Can\\\\u2019t create this path \\\\u2014 \\\\u201c\\$\\{([^}]+)\\}\\\\u201d is a file, not a folder\\.`", "`无法创建此路径——“$${${1}}”是文件而非文件夹。`"),

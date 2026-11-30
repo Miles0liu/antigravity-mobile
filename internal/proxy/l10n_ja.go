@@ -47,6 +47,9 @@ var l10nExactPatchesJa = []staticReplacement{
 	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自動ピン留め"`)},
 	{old: []byte(`,"Decorations")`), new: []byte(`,"装飾")`)},
 	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"決定"`)},
+	{old: []byte(`"Searching older messages\u2026":"Loading older messages\u2026"`), new: []byte(`"過去のメッセージを検索中…":"過去のメッセージを読み込み中…"`)},
+	{old: []byte(`"Loading messages\u2026"`), new: []byte(`"メッセージを読み込み中…"`)},
+	{old: []byte(`"Loading newer messages\u2026"`), new: []byte(`"新しいメッセージを読み込み中…"`)},
 }
 
 const l10nSettingsNavJa = `{Account:"アカウント",General:"一般",Projects:"プロジェクト",Agents:"エージェント",Environments:"環境",Appearance:"外観",Skin:"スキン",Editor:"エディター",Tab:"Tab 補完",Notifications:"通知",Customizations:"拡張・スキル",App:"アプリ設定",Shortcuts:"ショートカット",Models:"モデル",Credentials:"認証情報",Developer:"開発者",Browser:"ブラウザ",Running:"実行中","Provide Feedback":"フィードバック","フィードバック":"フィードバック"}`

@@ -48,6 +48,9 @@ var l10nExactPatchesZhHant = []staticReplacement{
 	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自動釘選"`)},
 	{old: []byte(`,"Decorations")`), new: []byte(`,"附加標記")`)},
 	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"確定"`)},
+	{old: []byte(`"Searching older messages\u2026":"Loading older messages\u2026"`), new: []byte(`"正在搜尋較早的訊息…":"正在載入較早的訊息…"`)},
+	{old: []byte(`"Loading messages\u2026"`), new: []byte(`"正在載入訊息…"`)},
+	{old: []byte(`"Loading newer messages\u2026"`), new: []byte(`"正在載入較新的訊息…"`)},
 }
 
 const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Projects:"專案",Agents:"代理群",Environments:"環境",Appearance:"外觀",Skin:"介面風格",Editor:"編輯器",Tab:"Tab 補全",Notifications:"通知",Customizations:"擴充與技能",App:"應用程式設定",Shortcuts:"快捷鍵",Models:"模型",Credentials:"憑證",Developer:"開發者",Browser:"瀏覽器",Running:"執行中","Provide Feedback":"意見回饋","意見回饋":"意見回饋"}`

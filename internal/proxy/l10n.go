@@ -27,6 +27,24 @@ var reDisposeGC = regexp.MustCompile(`(this\._disposeEntry\([a-zA-Z0-9_$]+\)\s*\
 var reOnboardingFeature = regexp.MustCompile(`onboarding:\{feature:\{enabled:!0,screens:\[[^\]]*\]\}`)
 var reGoogleFontsImport = regexp.MustCompile(`@import\s+url\(\s*(?:'https://fonts\.googleapis\.com/[^'\r\n]*'|"https://fonts\.googleapis\.com/[^"\r\n]*"|\\'https://fonts\.googleapis\.com/[^'\r\n]*\\'|\\"https://fonts\.googleapis\.com/[^"\r\n]*\\"|https://fonts\.googleapis\.com/[^)\s\r\n]*)\s*\)\s*;?`)
 
+// Anti-flicker patches for Desktop Web conversation switching (language-independent):
+// 1. Expand initial slice from 50 -> 250 steps (and pagination batch 50 -> 250) so switching to a
+//    conversation loads the full visible history in one shot instead of 5-6 sequential waterfalls
+//    that leave content centered/mid-screen before jumping down to the bottom.
+var reInitialStepsSlice = regexp.MustCompile(`(\{startIndex:)-50(\},[a-zA-Z0-9_$]+=\{startIndex:-1\},[a-zA-Z0-9_$]+=\{startIndex:0,endIndexExclusive:0\},[a-zA-Z0-9_$]+=\{expansion:\{)minBatchSize:15,multiplier:\.5,maxBatchSize:50(\})`)
+
+// 2. Stabilize toolGroupCollapsible React key when older steps prepend at r[0] (previously keyed
+//    by r[0], causing React to unmount/remount j4 on every pagination chunk and flash opacity 0->1).
+var reToolGroupKey = regexp.MustCompile(`(\w+)=(\w+)\((\w+)\[0\]\?\.metadata\);(\w+)\.push\(\{type:"toolGroupCollapsible",key:` + "`tools-\\$\\{\\w+>=0\\?\\w+:`pos\\$\\{(\\w+)\\}`\\}`" + `,steps:\w+,debugMode:(\w+),isActive:(\w+),isRunning:(\w+),focus:(\w+\.focus)\}\)`)
+
+// 3. Stabilize subagentGroupCollapsible React key by last step index instead of first step index.
+var reSubagentGroupKey = regexp.MustCompile(`(\w+)=(\w+)\((\w+)\[0\]\?\.metadata\);(\w+)\.push\(\{type:"subagentGroupCollapsible",key:\w+>=0\?` + "`subagent-group-\\$\\{\\w+\\}`" + `:` + "`subagent-group-pos-\\$\\{\\w+\\.length\\}`" + `,steps:\w+\}\)`)
+
+// 4. Initialize j4 collapsible expanded & opacity state from isActive on mount to eliminate
+//    the 1-frame opacity:0 + translateY(-6px) flash when opening an active conversation.
+var reJ4InitState = regexp.MustCompile(`var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\((\w+)\);(\w+)=typeof \w+==="function"\?\w+\(\w+\):\w+;var (\w+)=(\w+)\?\?\(typeof \w+==="string"\?\w+:void 0\);\w+=\(0,\w+\.useRef\)\(\w+\);\w+&&\(\w+\.current=!0\);var \[(\w+),(\w+)\]=\(0,\w+\.useState\)\(!1\);(\w+)!==void 0&&\w+!==\w+&&\(\w+\(\w+\),\w+\(\w+\)\);`)
+var reJ4OpacityInit = regexp.MustCompile(`var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\((\w+)\);\(0,\w+\.useEffect\)\(\(\)=>\{(\w+)\?requestAnimationFrame\(\(\)=>\w+\(!0\)\):\w+\(!1\)\},\[\w+\]\);`)
+
 // l10nMaxLiteral bounds how far we look for a literal's closing quote.
 const l10nMaxLiteral = 600
 
@@ -298,6 +316,13 @@ func PatchMainJS(data []byte) []byte {
 	data = bytes.ReplaceAll(data, []byte("q=!p?.length||p.includes(2)"), []byte("q=!1"))
 	data = bytes.ReplaceAll(data, []byte("hasOnboardingScreens:f"), []byte("hasOnboardingScreens:!1"))
 	data = reOnboardingFeature.ReplaceAll(data, []byte("onboarding:{feature:{enabled:!1,screens:[]}"))
+
+	// Eliminate multi-flash & mid-screen layout jump when switching to long/active conversations.
+	data = reInitialStepsSlice.ReplaceAll(data, []byte("${1}-250${2}minBatchSize:50,multiplier:1,maxBatchSize:250${3}"))
+	data = reToolGroupKey.ReplaceAll(data, []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"toolGroupCollapsible",key:${8}?"tools-active":`+"`tools-end-$${${1}>=0?${1}:`pos$${${5}}`}`"+`,steps:${3},debugMode:${6},isActive:${7},isRunning:${8},focus:${9}})`))
+	data = reSubagentGroupKey.ReplaceAll(data, []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"subagentGroupCollapsible",key:${1}>=0?`+"`subagent-group-$${${1}}`"+`:`+"`subagent-group-pos-$${${4}.length}`"+`,steps:${3}})`))
+	data = reJ4InitState.ReplaceAll(data, []byte(`var _j4i=${10}!==void 0?${10}:${4};var [${1},${2}]=(0,${3}.useState)(_j4i);${5}=typeof ${5}==="function"?${5}(${1}):${5};var ${6}=${7}??(typeof ${5}==="string"?${5}:void 0);${7}=(0,${3}.useRef)(_j4i);${1}&&(${7}.current=!0);var [${8},${9}]=(0,${3}.useState)(${10}??!1);${10}!==void 0&&${10}!==${8}&&(${9}(${10}),${2}(${10}));`))
+	data = reJ4OpacityInit.ReplaceAll(data, []byte(`var [${1},${2}]=(0,${3}.useState)(${5});(0,${3}.useEffect)(()=>{${5}?requestAnimationFrame(()=>${2}(!0)):${2}(!1)},[${5}]);`))
 	return data
 }
 
