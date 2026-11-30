@@ -1188,8 +1188,8 @@
     qTitleBtn.style.cssText = "display:flex;align-items:center;gap:4px;min-width:0;flex:1 1 auto;background:transparent;border:none;padding:0;color:inherit;cursor:pointer;text-align:left;font-size:11.5px;font-weight:600;opacity:0.88;white-space:nowrap;overflow:hidden;";
     const qChevron = document.createElement("span");
     qChevron.id = "mgy-desktop-quota-chevron";
-    qChevron.style.cssText = "flex:0 0 auto;font-size:9px;opacity:0.65;transition:transform 160ms ease;display:inline-block;";
-    qChevron.textContent = "▾";
+    qChevron.style.cssText = "flex:0 0 auto;opacity:0.65;transition:transform 160ms ease;display:inline-flex;align-items:center;justify-content:center;";
+    qChevron.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
     if (quotaState.collapsed) qChevron.style.transform = "rotate(-90deg)";
     const qTitleTxt = document.createElement("span");
     qTitleTxt.id = "mgy-desktop-quota-title";
@@ -1214,10 +1214,10 @@
     qRefresh.id = "mgy-desktop-quota-refresh";
     qRefresh.type = "button";
     qRefresh.title = QL.refresh;
-    qRefresh.style.cssText = "flex:0 0 auto;background:transparent;border:none;color:inherit;opacity:0.72;cursor:pointer;padding:1px 4px;border-radius:5px;font-size:12px;line-height:1;";
-    qRefresh.textContent = "↻";
-    qRefresh.addEventListener("mouseenter", () => { qRefresh.style.opacity = "1"; qRefresh.style.background = "rgba(148,163,184,0.14)"; });
-    qRefresh.addEventListener("mouseleave", () => { qRefresh.style.opacity = "0.72"; qRefresh.style.background = "transparent"; });
+    qRefresh.style.cssText = "flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--secondary-foreground,inherit);opacity:0.78;cursor:pointer;padding:0;border-radius:6px;line-height:1;transition:background 120ms ease,color 120ms ease,opacity 120ms ease;";
+    qRefresh.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
+    qRefresh.addEventListener("mouseenter", () => { qRefresh.style.opacity = "1"; qRefresh.style.color = "var(--foreground,inherit)"; qRefresh.style.background = "var(--secondary,rgba(148,163,184,0.14))"; });
+    qRefresh.addEventListener("mouseleave", () => { qRefresh.style.opacity = "0.78"; qRefresh.style.color = "var(--secondary-foreground,inherit)"; qRefresh.style.background = "transparent"; });
     qRefresh.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -1759,7 +1759,7 @@
           feedback.textContent = `✓ (${ms}ms · ${state.modelName || "engine"}) ${tr}`;
         } else {
           feedback.style.color = "#f59e0b";
-          feedback.textContent = `⚠ (${ms}ms) 未返回译文，请切到「${L.tabLogs}」查看详细原因。`;
+          feedback.textContent = `(${ms}ms) 未返回译文，请切到「${L.tabLogs}」查看详细原因。`;
         }
       } catch (err) {
         feedback.style.color = "#f87171";
