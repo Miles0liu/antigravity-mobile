@@ -494,7 +494,61 @@ func desktopTextInterceptorJS(lang string) string {
           "Five Hour Limit Remaining": "5 小时剩余额度",
           "Notice": "提示",
           "You are subscribed to the best Google AI plan.": "您已订阅最高级别的 Google AI 套餐。",
-          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "同一分组内的模型共享每周额度与 5 小时额度。额度按 Token 成本等比例消耗，因此任务越短或使用越经济的模型，额度可用越久。5 小时额度用于平滑整体需求、在所有用户间公平分配全球算力，而每周额度则与您的个人套餐直接挂钩。"
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "同一分组内的模型共享每周额度与 5 小时额度。额度按 Token 成本等比例消耗，因此任务越短或使用越经济的模型，额度可用越久。5 小时额度用于平滑整体需求、在所有用户间公平分配全球算力，而每周额度则与您的个人套餐直接挂钩。",
+          "Manage project folders and settings.": "管理项目文件夹与设置。",
+          "Manage workspace folders and settings.": "管理工作区文件夹与设置。",
+          "Folders": "文件夹",
+          "Customizations": "扩展与技能",
+          "Skills": "技能 (Skills)",
+          "Mcp Tools": "MCP 工具",
+          "Rules": "规则 (Rules)",
+          "Workflows": "工作流 (Workflows)",
+          "Analyzed": "已分析",
+          "Analyzing": "正在分析",
+          "Viewed": "已查看",
+          "Viewing": "正在查看",
+          "Read": "已读取",
+          "Reading": "正在读取",
+          "Edited": "已编辑",
+          "Editing": "正在编辑",
+          "Created": "已创建",
+          "Creating": "正在创建",
+          "Wrote": "已写入",
+          "Writing": "正在写入",
+          "Deleted": "已删除",
+          "Deleting": "正在删除",
+          "Listed": "已列出",
+          "Listing": "正在列出",
+          "Searched": "已搜索",
+          "Searching": "正在搜索",
+          "Ran": "已运行",
+          "Running": "正在运行",
+          "Executed": "已执行",
+          "Executing": "正在执行",
+          "Checked": "已检查",
+          "Checking": "正在检查",
+          "Opened": "已打开",
+          "Opening": "正在打开",
+          "Fetched": "已获取",
+          "Fetching": "正在获取",
+          "Invoked": "已调用",
+          "Invoking": "正在调用",
+          "Generated": "已生成",
+          "Generating": "正在生成",
+          "Updated": "已更新",
+          "Updating": "正在更新",
+          "Scrolled": "已滚动",
+          "Run until the specified goal is completely finished.": "持续运行直到指定目标全部完成。",
+          "Compact the conversation now (summarize history to free up the context window).": "立即压缩当前会话（总结历史以释放上下文窗口）。",
+          "Run an instruction on a recurring schedule or as a one-time timer.": "按周期计划或一次性定时执行指令。",
+          "Invoke a browser agent for web tasks.": "调用浏览器智能体执行网页任务。",
+          "Plan carefully before executing a task.": "执行任务前先进行详细规划。",
+          "Interview me to align on a plan.": "通过互动提问与我对齐方案细节。",
+          "Invoke a team of agents to autonomously tackle large projects.": "调用智能体团队自主协作完成大型项目。",
+          "Persist a correction or setup so the agent remembers it in future tasks.": "保存纠正或配置，使智能体在后续任务中记住。",
+          "Run a deep-thinking, multi-perspective coding or research workflow.": "启动深度思考、多视角规划与严格验证的复杂任务工作流。",
+          "Design and create a scheduled background automation.": "设计并创建后台定时自动化任务。",
+          "Manage plugins — install, enable, disable, or create plugins.": "管理插件——安装、启用、禁用或创建插件。"
         };
         const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
         const reQuotaGroup = /^Models within this group: (.+)$/;
@@ -1114,7 +1168,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <script>` + desktopThemePresetFixJS + desktopRPCMuxJS + `</script>
     <script>` + desktopAIAssistScript(lang) + `</script>`
 	if reDesktopFavicon.MatchString(htmlStr) {
-		htmlStr = reDesktopFavicon.ReplaceAllString(htmlStr, multigravityIconsMeta)
+		htmlStr = reDesktopFavicon.ReplaceAllLiteralString(htmlStr, multigravityIconsMeta)
 	} else {
 		htmlStr = strings.Replace(htmlStr, "<head>", "<head>\n"+multigravityIconsMeta, 1)
 	}

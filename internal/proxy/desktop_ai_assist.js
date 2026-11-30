@@ -578,10 +578,14 @@
     return out;
   }
 
-  function ensureThoughtUI(panelEl, autoAllowed, debounceMs) {
+  function ensureThoughtUI(panelEl, autoAllowed, isStreaming) {
     if (!panelEl || !panelEl.isConnected) return;
     const sourceRoot = panelEl.firstElementChild;
     if (!sourceRoot || sourceRoot.getAttribute("data-mgy-ai-ui") === "1") return;
+
+    // Remove any legacy pill bar if present
+    const oldBar = panelEl.querySelector(':scope > [data-mgy-thought-bar="1"]');
+    if (oldBar) oldBar.remove();
 
     const lang = effectiveTargetLang();
     const paragraphs = extractThoughtParagraphs(sourceRoot);
@@ -594,54 +598,30 @@
       st = {
         origSig: "",
         showingTr: false,
-        loading: false,
-        translatedMap: new Map(),
+        inFlightSet: new Set(),
+        sealedTimer: null,
         tailTimer: null,
         userToggledOriginal: false
       };
       state.thoughtStates.set(panelEl, st);
     }
 
-    let bar = panelEl.querySelector(':scope > [data-mgy-thought-bar="1"]');
     let trBody = panelEl.querySelector(':scope > [data-mgy-thought-body="1"]');
-    if (!bar) {
-      bar = document.createElement("div");
-      bar.setAttribute("data-mgy-thought-bar", "1");
-      bar.setAttribute("data-mgy-ai-ui", "1");
-      bar.style.cssText = "display:flex;align-items:center;gap:8px;margin:4px 0 6px;font-size:11px;line-height:1.2;user-select:none;";
-
-      const pill = document.createElement("button");
-      pill.type = "button";
-      pill.setAttribute("data-mgy-thought-pill", "1");
-      pill.style.cssText = "display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid rgba(148,163,184,0.35);background:rgba(148,163,184,0.12);color:inherit;font-size:11px;cursor:pointer;opacity:0.88;";
-      pill.textContent = L.pillTranslate;
-      pill.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (st.loading) return;
-        if (st.showingTr) {
-          st.showingTr = false;
-          st.userToggledOriginal = true;
-          renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
-        } else {
-          st.userToggledOriginal = false;
-          triggerThoughtTranslation(panelEl, sourceRoot, st, bar, trBody, "desktop.thought_manual", true);
-        }
-      });
-
-      const badge = document.createElement("span");
-      badge.setAttribute("data-mgy-thought-badge", "1");
-      badge.style.cssText = "opacity:0.55;font-size:11px;";
-
-      bar.appendChild(pill);
-      bar.appendChild(badge);
-      panelEl.appendChild(bar);
-    }
     if (!trBody) {
       trBody = document.createElement("div");
       trBody.setAttribute("data-mgy-thought-body", "1");
       trBody.setAttribute("data-mgy-ai-ui", "1");
       trBody.style.cssText = "display:none;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;";
+      // Silent double-click peek to toggle original/translated without cluttering UI with buttons
+      const togglePeek = (ev) => {
+        if (!st.showingTr && !paragraphs.some((p) => state.cache.has(getCacheKey("thought", lang, p)))) return;
+        ev.stopPropagation();
+        st.userToggledOriginal = !st.userToggledOriginal;
+        st.showingTr = !st.userToggledOriginal;
+        renderThoughtView(panelEl, sourceRoot, st, trBody);
+      };
+      trBody.addEventListener("dblclick", togglePeek);
+      sourceRoot.addEventListener("dblclick", togglePeek);
       panelEl.appendChild(trBody);
     }
 
@@ -651,109 +631,129 @@
       st.origSig = sig;
     }
 
-    // If all paragraphs are already in cache and user didn't force original, show translated immediately
-    const allCached = paragraphs.every((p) => !needsTranslation(p, lang) || state.cache.has(getCacheKey("thought", lang, p)));
-    if (allCached && autoAllowed && !st.userToggledOriginal) {
+    // Progressive in-place render: as soon as any paragraph is cached, display seamlessly without buttons
+    const hasAnyCached = paragraphs.some((p) => needsTranslation(p, lang) && state.cache.has(getCacheKey("thought", lang, p)));
+    if (hasAnyCached && autoAllowed && !st.userToggledOriginal) {
       st.showingTr = true;
-      renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+      renderThoughtView(panelEl, sourceRoot, st, trBody);
+    }
+
+    if (!autoAllowed || st.userToggledOriginal) {
+      renderThoughtView(panelEl, sourceRoot, st, trBody);
       return;
     }
 
-    const waitMs = typeof debounceMs === "number" ? debounceMs : 1200;
-    if (autoAllowed && !st.userToggledOriginal && !st.loading && (changed || !st.showingTr)) {
-      if (st.tailTimer) clearTimeout(st.tailTimer);
-      st.tailTimer = setTimeout(() => {
-        st.tailTimer = null;
-        if (panelEl.isConnected && document.visibilityState === "visible" && !st.userToggledOriginal && !st.loading) {
-          triggerThoughtTranslation(panelEl, sourceRoot, st, bar, trBody, "desktop.thought_expand", false);
+    // Split into sealed (completed) paragraphs vs actively-streaming tail paragraph
+    const sealedEnd = (isStreaming && paragraphs.length > 1) ? paragraphs.length - 1 : (isStreaming ? 0 : paragraphs.length);
+    const uncachedSealed = [];
+    for (let i = 0; i < sealedEnd; i++) {
+      const p = paragraphs[i];
+      if (!needsTranslation(p, lang)) continue;
+      const ck = getCacheKey("thought", lang, p);
+      if (!state.cache.has(ck) && !st.inFlightSet.has(ck) && Date.now() >= (state.failedUntil.get(ck) || 0)) {
+        uncachedSealed.push({ idx: i, text: p, ck: ck });
+      }
+    }
+
+    // 1. Sealed / finished paragraphs translate IMMEDIATELY (~80ms)
+    if (uncachedSealed.length > 0 && !st.sealedTimer) {
+      st.sealedTimer = setTimeout(() => {
+        st.sealedTimer = null;
+        if (panelEl.isConnected && document.visibilityState === "visible" && !st.userToggledOriginal) {
+          triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, uncachedSealed, "desktop.thought_expand");
         }
-      }, waitMs);
-    } else {
-      renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+      }, 80);
+    }
+
+    // 2. Actively-streaming tail paragraph settles briefly (600ms) before translating
+    if (isStreaming && paragraphs.length > 0) {
+      const tailIdx = paragraphs.length - 1;
+      const tailText = paragraphs[tailIdx];
+      if (needsTranslation(tailText, lang)) {
+        const tailCk = getCacheKey("thought", lang, tailText);
+        if (!state.cache.has(tailCk) && !st.inFlightSet.has(tailCk) && Date.now() >= (state.failedUntil.get(tailCk) || 0)) {
+          if (st.tailTimer) clearTimeout(st.tailTimer);
+          st.tailTimer = setTimeout(() => {
+            st.tailTimer = null;
+            if (!panelEl.isConnected || document.visibilityState !== "visible" || st.userToggledOriginal) return;
+            const latestParas = extractThoughtParagraphs(sourceRoot);
+            if (!latestParas.length) return;
+            const latestIdx = latestParas.length - 1;
+            const latestText = latestParas[latestIdx];
+            if (!needsTranslation(latestText, lang)) return;
+            const latestCk = getCacheKey("thought", lang, latestText);
+            if (state.cache.has(latestCk) || st.inFlightSet.has(latestCk)) return;
+            triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, [{ idx: latestIdx, text: latestText, ck: latestCk }], "desktop.thought_expand");
+          }, 600);
+        }
+      }
     }
   }
 
-  function renderThoughtView(panelEl, sourceRoot, st, bar, trBody) {
-    if (!panelEl || !sourceRoot || !bar || !trBody) return;
-    const pill = bar.querySelector('[data-mgy-thought-pill="1"]');
-    const badge = bar.querySelector('[data-mgy-thought-badge="1"]');
+  function renderThoughtView(panelEl, sourceRoot, st, trBody) {
+    if (!panelEl || !sourceRoot || !trBody) return;
     const lang = effectiveTargetLang();
     const paragraphs = extractThoughtParagraphs(sourceRoot);
+    const hasAnyCached = paragraphs.some((p) => needsTranslation(p, lang) && state.cache.has(getCacheKey("thought", lang, p)));
 
-    if (st.loading) {
-      if (pill) pill.textContent = L.pillTranslating;
-      if (badge) badge.textContent = state.modelName ? state.modelName : "";
-      return;
-    }
-
-    if (st.showingTr) {
-      const htmlLines = paragraphs.map((p) => {
+    if (st.showingTr && hasAnyCached && !st.userToggledOriginal) {
+      trBody.textContent = "";
+      paragraphs.forEach((p, i) => {
         const ck = getCacheKey("thought", lang, p);
         const tr = state.cache.get(ck) || p;
-        return tr;
-      });
-      trBody.textContent = "";
-      htmlLines.forEach((line, i) => {
         const pEl = document.createElement("p");
-        pEl.style.cssText = i === htmlLines.length - 1 ? "margin:0;" : "margin:0 0 8px 0;";
-        pEl.textContent = line;
+        pEl.style.cssText = i === paragraphs.length - 1 ? "margin:0;" : "margin:0 0 8px 0;";
+        pEl.textContent = tr;
         trBody.appendChild(pEl);
       });
       sourceRoot.style.display = "none";
       trBody.style.display = "block";
-      if (pill) pill.textContent = L.pillOriginal;
-      if (badge) badge.textContent = state.modelName ? ("· " + state.modelName) : "";
     } else {
       sourceRoot.style.display = "";
       trBody.style.display = "none";
-      const hasAny = paragraphs.some((p) => state.cache.has(getCacheKey("thought", lang, p)));
-      if (pill) pill.textContent = hasAny ? L.pillTranslated : L.pillTranslate;
-      if (badge) badge.textContent = "";
     }
   }
 
-  async function triggerThoughtTranslation(panelEl, sourceRoot, st, bar, trBody, sourceModule, force) {
-    const lang = effectiveTargetLang();
-    const paragraphs = extractThoughtParagraphs(sourceRoot);
+  async function triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, entries, sourceModule) {
+    if (!entries || !entries.length) return;
     const items = [];
     const ckById = new Map();
-
-    paragraphs.forEach((p, idx) => {
-      if (!needsTranslation(p, lang)) return;
-      const ck = getCacheKey("thought", lang, p);
-      if (state.cache.has(ck)) return;
-      const id = "p" + idx;
-      items.push({ id: id, text: p });
-      ckById.set(id, ck);
+    entries.forEach((e, i) => {
+      if (state.cache.has(e.ck) || st.inFlightSet.has(e.ck)) return;
+      st.inFlightSet.add(e.ck);
+      const id = "p" + i;
+      items.push({ id: id, text: e.text });
+      ckById.set(id, e.ck);
     });
+    if (!items.length) return;
 
-    if (!items.length) {
-      st.showingTr = true;
-      renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
-      return;
-    }
-
-    st.loading = true;
-    renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
     try {
-      // Translate in chunks of 16
       for (let off = 0; off < items.length; off += 16) {
         const chunk = items.slice(off, off + 16);
-        const translations = await callTranslateAPI(sourceModule, "thought", chunk, force);
+        const translations = await callTranslateAPI(sourceModule, "thought", chunk, false);
         for (const it of chunk) {
+          const ck = ckById.get(it.id);
           const tr = translations && translations[it.id];
           if (tr && tr.trim()) {
-            state.cache.set(ckById.get(it.id), tr.trim());
+            state.cache.set(ck, tr.trim());
+          } else {
+            state.failedUntil.set(ck, Date.now() + 45000);
           }
         }
       }
-      st.showingTr = true;
+      if (!st.userToggledOriginal) {
+        st.showingTr = true;
+      }
     } catch (_) {
-      // Keep original visible on error
+      for (const it of items) {
+        state.failedUntil.set(ckById.get(it.id), Date.now() + 30000);
+      }
     } finally {
-      st.loading = false;
+      for (const it of items) {
+        st.inFlightSet.delete(ckById.get(it.id));
+      }
       if (panelEl.isConnected) {
-        renderThoughtView(panelEl, sourceRoot, st, bar, trBody);
+        renderThoughtView(panelEl, sourceRoot, st, trBody);
       }
     }
   }
@@ -817,8 +817,10 @@
           if (panel) {
             const userClicked = state.userExpandedTriggers.has(btn);
             const inView = isElementNearViewport(panel);
+            const trigTxt = (btn.textContent || "").trim();
+            const isStreaming = /思考中|思考\s*\d|Thinking/i.test(trigTxt);
             const autoAllowed = !!state.prefs.stepDetailTranslateEnabled && (userClicked || (inView && userRecentlyActive));
-            ensureThoughtUI(panel, autoAllowed, userClicked ? 350 : 1500);
+            ensureThoughtUI(panel, autoAllowed, isStreaming);
           }
         }
       });
@@ -921,9 +923,12 @@
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
     const mins = Math.floor((diffSec % 3600) / 60);
-    if (days > 0) return `${days}d${hours > 0 ? hours + "h" : ""}`;
-    if (hours > 0) return `${hours}h${mins > 0 ? mins + "m" : ""}`;
-    return `${mins}m`;
+    const uDay = IS_EN ? "d" : (IS_JA ? "日" : "天");
+    const uHour = IS_EN ? "h" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时"));
+    const uMin = IS_EN ? "m" : "分";
+    if (days > 0) return days + uDay + (hours > 0 ? (hours + uHour) : "");
+    if (hours > 0) return hours + uHour + (mins > 0 ? (mins + uMin) : "");
+    return mins + uMin;
   }
 
   function quotaBarColor(pct) {

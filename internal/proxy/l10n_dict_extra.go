@@ -1969,4 +1969,7 @@ var l10nStrict = map[string]string{
 	"Verbose":            "详细",
 	"Font":               "字体",
 	"Your plan: ":        "当前套餐：",
+	"Folder":             "文件夹",
+	"Set up":             "去配置",
+	"Log in":             "登录",
 }

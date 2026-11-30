@@ -135,6 +135,19 @@ var l10nExactPatches = []staticReplacement{
 	// Appearance contrast toggle & Shortcuts category headings
 	{old: []byte(`case 2:return"Strong";default:return"Default"`), new: []byte(`case 2:return"高对比度";default:return"默认"`)},
 	{old: []byte(`{navigation:"Navigation",conversation:"Conversation",layout:"Layout Controls"}`), new: []byte(`{navigation:"导航",conversation:"会话",layout:"布局控制"}`)},
+	// Project settings Folders / breakdown / local permissions Auto & built-in tool step verbs
+	{old: []byte(`title:Ba?"Resources":"Folders"`), new: []byte(`title:Ba?"资源":"文件夹"`)},
+	{old: []byte(`Ba?"No resources added yet.":"No folders added yet."`), new: []byte(`Ba?"暂未添加资源。":"暂未添加文件夹。"`)},
+	{old: []byte(`auto:{label:"Auto",`), new: []byte(`auto:{label:"智能自动 (Auto)",`)},
+	{old: []byte(`prefix:"Analyzed"`), new: []byte(`prefix:"已分析"`)},
+	{old: []byte(`prefix:k?"Analyzing":"Analyzed"`), new: []byte(`prefix:k?"正在分析":"已分析"`)},
+	{old: []byte(`prefix:"Run"`), new: []byte(`prefix:"运行"`)},
+	{old: []byte(`prefix:"Scrolled"`), new: []byte(`prefix:"已滚动"`)},
+	{old: []byte(`ZQ(a)?"Searching":"Searched"`), new: []byte(`ZQ(a)?"正在搜索":"已搜索"`)},
+	{old: []byte(`d?"Reading page":n>1?"Created outline":"Read page"`), new: []byte(`d?"正在读取页面":n>1?"已生成大纲":"已读取页面"`)},
+	{old: []byte(`a===K.CortexStepStatus.ERROR?"Failed to read":b?"Reading":"Read"`), new: []byte(`a===K.CortexStepStatus.ERROR?"读取失败":b?"正在读取":"已读取"`)},
+	{old: []byte(`c?"Failed to execute":b?"Executing":"Executed"`), new: []byte(`c?"执行失败":b?"正在执行":"已执行"`)},
+	{old: []byte(`if(b)return"Rejected";if(a===K.CortexStepStatus.CANCELED)return"Canceled";if(a===K.CortexStepStatus.INTERRUPTED)return"Interrupted";if(a===K.CortexStepStatus.ERROR)return"Errored"`), new: []byte(`if(b)return"已拒绝";if(a===K.CortexStepStatus.CANCELED)return"已取消";if(a===K.CortexStepStatus.INTERRUPTED)return"已中断";if(a===K.CortexStepStatus.ERROR)return"执行出错"`)},
 }
 
 const l10nSettingsNav = `{Account:"账户与计划",General:"常规",Projects:"工程项目",Agents:"智能体群",Environments:"环境",Appearance:"外观",Skin:"外观风格",Editor:"编辑器设置",Tab:"Tab 补全",Notifications:"通知",Customizations:"扩展与技能",App:"客户端偏好",Shortcuts:"快捷键",Models:"模型",Credentials:"凭据",Developer:"开发者调试",Browser:"浏览器设置",Running:"运行中","Provide Feedback":"意见反馈","意见反馈":"意见反馈"}`
@@ -152,6 +165,7 @@ var l10nPatches = []l10nPatch{
 	tpl("Reading {}", "正在读取 {1}"),
 	tpl("Listing {}", "正在列出 {1}"),
 	tpl("Searching {}", "正在搜索 {1}"),
+	rx(`"Hide breakdown"`, `(\w+)\?"Hide breakdown":`+"`Show \\$\\{(\\w+)\\.length\\} breakdown\\$\\{\\w+\\.length===1\\?\"\":\"s\"\\}`", `${1}?"收起明细":`+"`展开 $${${2}.length} 项明细`"),
 	// settings navigation shows the screen id when it has no label (supports legacy and v2.36 renameProjectsToWorkspaces signature)
 	{
 		anchor: `.label]`,
