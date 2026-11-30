@@ -160,6 +160,27 @@ public final class AppSettings {
         }
     }
 
+    public enum ConversationListOrder: String, Hashable, Sendable {
+        case recentActivity
+        case creationTime
+    }
+
+    /// Unified compatibility bridge over upstream `conversationSortOrder` so both Settings,
+    /// gear long-press toggle, and manual folder drag-reorder stay in complete sync.
+    public var conversationListOrder: ConversationListOrder {
+        get { conversationSortOrder == .created ? .creationTime : .recentActivity }
+        set { conversationSortOrder = (newValue == .creationTime) ? .created : .recent }
+    }
+
+    private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
+
+    /// 是否将首页会话按工作区折叠为文件夹分组（对齐桌面 Web 工作台体验，默认开启）
+    public var groupConversationsByWorkspace: Bool {
+        didSet {
+            UserDefaults.standard.set(groupConversationsByWorkspace, forKey: groupConversationsByWorkspaceKey)
+        }
+    }
+
     public enum FontSizeScale: String, CaseIterable, Identifiable, Sendable {
         case compact = "compact"
         case standard = "standard"
@@ -1157,6 +1178,11 @@ public final class AppSettings {
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
+        if UserDefaults.standard.object(forKey: groupConversationsByWorkspaceKey) == nil {
+            self.groupConversationsByWorkspace = true
+        } else {
+            self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
+        }
         syncWidgetConfiguration(reloadWidget: false)
     }
 }

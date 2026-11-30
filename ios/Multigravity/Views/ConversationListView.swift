@@ -13,6 +13,7 @@ public struct ConversationListView: View {
     @State private var settings = AppSettings.shared
     @State private var viewModel = ConversationListViewModel()
     @State private var showSettings = false
+    @State private var conversationDragState = ConversationOrderDragState()
     @State private var showQRScanner = false
     @State private var showManualInput = false
     @State private var showNewConversation = false
@@ -67,6 +68,9 @@ public struct ConversationListView: View {
     @State private var showGatewayRemoveAlert = false
     @State private var copyToastMessage: String? = nil
     @State private var copyToastTask: Task<Void, Never>? = nil
+    @State private var workspaceDrawer = WorkspaceDrawerController()
+    @State private var pendingFolderScrollTargetID: String? = nil
+    @State private var highlightedFolderID: String? = nil
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
@@ -537,6 +541,7 @@ public struct ConversationListView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .didSwitchGatewayProfile)) { _ in
             dismissAllModals()
+            conversationDragState.reset()
             navigationPath = []
             chatSessionStore.clearAll()
             AIAssistManager.shared.resetForGatewaySwitch()
@@ -619,6 +624,13 @@ public struct ConversationListView: View {
             } else {
                 handleDeepLink(url)
             }
+        }
+        .onChange(of: settings.conversationListOrder) { _, _ in
+            conversationDragState.reset()
+            viewModel.refreshConversationOrder()
+        }
+        .onChange(of: settings.groupConversationsByWorkspace) { _, _ in
+            conversationDragState.reset()
         }
         .onChange(of: settings.selectedQuotaBucket) { _, _ in
             viewModel.publishQuotaToWidget()
@@ -717,6 +729,35 @@ public struct ConversationListView: View {
         .padding(.vertical, 6)
     }
     
+    @ViewBuilder
+    private func reorderableConversationCard(
+        _ item: ConversationItem,
+        peekOffset: CGFloat,
+        isInWorkspaceFolder: Bool
+    ) -> some View {
+        let card = conversationCard(for: item, isInWorkspaceFolder: isInWorkspaceFolder)
+            .offset(x: peekOffset)
+            .contentShape(Rectangle())
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .onTapGesture {
+                swipedBranchChildId = nil
+                openConversation(item)
+            }
+        let canDrag = viewModel.canDragReorderConversations && !item.isDraft && viewModel.reorderablePeerCount(for: item) >= 2
+        ConversationOrderDrop(
+            item: item,
+            canReorder: canDrag,
+            dragState: conversationDragState,
+            card: card,
+            onDropConversation: { source, after in
+                viewModel.moveConversation(source.id, relativeTo: item, after: after, gatewayEpoch: source.epoch)
+            },
+            onMove: { down in
+                viewModel.moveConversation(item, down: down)
+            }
+        )
+    }
+
     private var hasBlockingModalPresented: Bool {
         showSettings
             || showAccountQuota
@@ -775,6 +816,10 @@ public struct ConversationListView: View {
             hadModal = true
         }
         if showEasterEgg { showEasterEgg = false; hadModal = true }
+        if workspaceDrawer.isPresented || workspaceDrawer.isMounted {
+            workspaceDrawer.close(animated: false)
+            hadModal = true
+        }
         if gatewayPickerState.isPresented { gatewayPickerState.dismiss() }
         showGatewayRenameAlert = false
         showGatewayRemoveAlert = false
@@ -1144,6 +1189,37 @@ public struct ConversationListView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
             viewModel.selectedWorkspaceFilter = nil
+        }
+    }
+
+    private func startNewConversation(in section: ConversationListViewModel.WorkspaceSection) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        viewModel.expandFolderIfCollapsed(section.id)
+        if section.isPureChat {
+            let session = CacheManager.shared.createLocalDraftSession(project: .pureChat)
+            openConversation(session.toConversationItem())
+            return
+        }
+        let cachedProjects = ProjectCacheManager.shared.loadProjects()
+        let matched = cachedProjects.first(where: { proj in
+            guard !proj.isPureChat else { return false }
+            if let pid = section.projectID, !pid.isEmpty, proj.rawId == pid { return true }
+            if let uri = section.workspaceURI, !uri.isEmpty, proj.uri == uri { return true }
+            return proj.name == section.workspaceName || proj.displayName == section.workspaceName
+        }) ?? section.groups.compactMap(\.root.draftProject).first(where: { !$0.isPureChat })
+        ?? ((section.workspaceURI != nil || section.projectID != nil) ? ProjectItem(
+            rawId: section.projectID,
+            name: section.workspaceName,
+            uri: section.workspaceURI ?? "",
+            path: (section.workspaceURI.flatMap { URL(string: $0)?.path(percentEncoded: false) }) ?? section.workspaceName,
+            isWorkspace: true
+        ) : nil)
+
+        if let project = matched {
+            let session = CacheManager.shared.createLocalDraftSession(project: project)
+            openConversation(session.toConversationItem())
+        } else {
+            showNewConversation = true
         }
     }
 
@@ -1697,15 +1773,64 @@ public struct ConversationListView: View {
     
     @ViewBuilder
     private var pairedContentView: some View {
-        if isPairingInProgress || (viewModel.isLoading && viewModel.conversations.isEmpty) {
-            refreshingSkeletonView
-        } else if let err = viewModel.errorMessage, viewModel.conversations.isEmpty {
-            errorView(err)
-        } else if viewModel.selectedWorkspaceFilter == nil && viewModel.filteredConversations.isEmpty && unmatchedContentHits.isEmpty && !viewModel.isSearchingContent {
-            emptyView
-        } else {
-            listView
+        ZStack(alignment: .leading) {
+            if isPairingInProgress || (viewModel.isLoading && viewModel.conversations.isEmpty) {
+                refreshingSkeletonView
+            } else if let err = viewModel.errorMessage, viewModel.conversations.isEmpty {
+                errorView(err)
+            } else if viewModel.selectedWorkspaceFilter == nil && viewModel.filteredConversations.isEmpty && unmatchedContentHits.isEmpty && !viewModel.isSearchingContent {
+                emptyView
+            } else {
+                listView
+            }
+
+            WorkspaceQuickDrawerHostView(
+                controller: workspaceDrawer,
+                drawerWidth: workspaceDrawerWidth,
+                isGroupedByWorkspace: viewModel.isGroupedByWorkspace,
+                loadSections: {
+                    viewModel.makeWorkspaceSections(from: viewModel.conversations)
+                },
+                areAllCollapsed: { sections in
+                    viewModel.areAllFoldersCollapsed(in: sections)
+                },
+                aggregateStatus: { groups in
+                    let agg = aggregateFolderStatus(for: groups)
+                    return (agg.status, agg.unreadCount, agg.workingCount)
+                },
+                onToggleAllCollapse: { sections in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                        viewModel.toggleAllFoldersCollapse(in: sections)
+                    }
+                },
+                onJumpToFolder: { section in
+                    jumpToWorkspaceFolder(section)
+                },
+                onStartNewConversation: { section in
+                    workspaceDrawer.close(animated: true)
+                    startNewConversation(in: section)
+                }
+            )
+            .zIndex(450)
         }
+        .background(
+            LeftEdgeWorkspaceDrawerGestureInstaller(
+                canOpenDrawer: { canOpenWorkspaceDrawer },
+                onSwipeChanged: { distance in
+                    let width = workspaceDrawerWidth
+                    workspaceDrawer.updateDrag(progress: distance / max(width, 1))
+                },
+                onSwipeEnded: { distance, rightwardVelocity in
+                    let width = workspaceDrawerWidth
+                    let shouldOpen = distance > width * 0.22 || rightwardVelocity > 380
+                    if shouldOpen {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                    workspaceDrawer.endDrag(shouldOpen: shouldOpen)
+                }
+            )
+        )
     }
     
     private var refreshingSkeletonView: some View {
@@ -1854,7 +1979,45 @@ public struct ConversationListView: View {
         }
     }
     
+    private var workspaceDrawerWidth: CGFloat {
+        let base = usesSplitLayout ? splitColumnMetrics.sidebarWidth : (layoutGeometry.width > 0 ? layoutGeometry.width : 390)
+        return min(304, max(248, floor(base * 0.78)))
+    }
+
+    private var canOpenWorkspaceDrawer: Bool {
+        !workspaceDrawer.isPresented
+            && (usesSplitLayout || navigationPath.isEmpty)
+            && !hasBlockingModalPresented
+            && viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !viewModel.conversations.isEmpty
+    }
+
+    private func jumpToWorkspaceFolder(_ section: ConversationListViewModel.WorkspaceSection) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.7)
+        if viewModel.selectedWorkspaceFilter != nil {
+            clearWorkspaceFilter()
+        }
+        if !settings.groupConversationsByWorkspace {
+            settings.groupConversationsByWorkspace = true
+        }
+        viewModel.expandFolderIfCollapsed(section.id)
+        workspaceDrawer.close(animated: true)
+        pendingFolderScrollTargetID = section.id
+        withAnimation(.easeInOut(duration: 0.2)) {
+            highlightedFolderID = section.id
+        }
+        let targetID = section.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
+            if highlightedFolderID == targetID {
+                withAnimation(.easeOut(duration: 0.35)) {
+                    highlightedFolderID = nil
+                }
+            }
+        }
+    }
+
     private var listView: some View {
+        ScrollViewReader { listScrollProxy in
         List {
             if viewModel.quotaResponse?.currentAccount?.resolvedQuotaDisplay(preferred: AppSettings.shared.selectedQuotaBucket) != nil {
                 QuotaStatusBarView(account: viewModel.quotaResponse?.currentAccount, linkMonitor: viewModel.linkMonitor) {
@@ -1915,10 +2078,47 @@ public struct ConversationListView: View {
                 .listRowBackground(Color.clear)
             }
             
-            let displayRows = makeDisplayRows()
-            let firstConversationId = viewModel.filteredConversations.first?.id
+            let workspaceSections = viewModel.isGroupedByWorkspace
+                ? viewModel.makeWorkspaceSections(from: viewModel.filteredConversations)
+                : []
+            if viewModel.selectedWorkspaceFilter == nil,
+               viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !viewModel.filteredConversations.isEmpty {
+                workspaceSectionsToolbar(sections: workspaceSections)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 18, bottom: 2, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+
+            let displayRows = makeDisplayRows(sections: workspaceSections)
+            let firstConversationId = displayRows.lazy.compactMap { row -> String? in
+                if case .conversation(let item, _, _) = row { return item.id }
+                return nil
+            }.first
             ForEach(displayRows) { row in
                 switch row {
+                case .workspaceHeader(let section, let isFirstSection):
+                    workspaceFolderHeaderRow(section: section, allSections: workspaceSections)
+                        .listRowInsets(EdgeInsets(
+                            top: isFirstSection ? 4 : 10,
+                            leading: 16,
+                            bottom: section.isCollapsed ? 2 : 2,
+                            trailing: 16
+                        ))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+
+                case .workspaceOverflow(let section):
+                    workspaceOverflowRow(section: section)
+                        .listRowInsets(EdgeInsets(
+                            top: 0,
+                            leading: 16,
+                            bottom: 4,
+                            trailing: 16
+                        ))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+
                 case .branchDrawer(let parentId, let branches, let isExpanded, let aggregateStatus):
                     applyConversationConfirmationDialogs(
                         to: branchGroupDrawer(
@@ -1938,46 +2138,46 @@ public struct ConversationListView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
 
-                case .conversation(let item, let hasAttachedBranches):
+                case .conversation(let item, let hasAttachedBranches, let isInWorkspaceFolder):
                     applyConversationConfirmationDialogs(
-                        to: conversationCard(for: item, isTooltipAnchorCard: item.id == firstConversationId)
-                            .offset(x: item.id == firstConversationId ? firstCardPeekOffset : 0)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                dismissHomeDiscoveryTooltips()
-                                swipedBranchChildId = nil
-                                openConversation(item)
+                        to: reorderableConversationCard(
+                            item,
+                            peekOffset: item.id == firstConversationId ? firstCardPeekOffset : 0,
+                            isInWorkspaceFolder: isInWorkspaceFolder
+                        )
+                        .modifier(RowActions(
+                            isSplit: usesSplitLayout,
+                            item: item,
+                            onTogglePin: item.isSideQuestion ? nil : {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                viewModel.togglePin(item: item)
+                            },
+                            onMoveToTop: (!item.isSideQuestion && viewModel.canMoveConversationToTop(item)) ? { viewModel.moveConversationToTop(item) } : nil,
+                            onMoveUp: (!item.isSideQuestion && viewModel.canMoveConversation(item, down: false)) ? { viewModel.moveConversation(item, down: false) } : nil,
+                            onMoveDown: (!item.isSideQuestion && viewModel.canMoveConversation(item, down: true)) ? { viewModel.moveConversation(item, down: true) } : nil,
+                            onRename: item.isSideQuestion ? nil : {
+                                conversationToRename = item
+                                renameText = item.title
+                                showRenameAlert = true
+                            },
+                            onArchive: item.isSideQuestion ? nil : {
+                                conversationToArchive = item
+                                showArchiveConfirm = true
+                            },
+                            onCopyId: {
+                                copyConversationId(item.id)
+                            },
+                            onDelete: {
+                                conversationToDelete = item
+                                showDeleteConfirm = true
                             }
-                            .modifier(RowActions(
-                                isSplit: usesSplitLayout,
-                                item: item,
-                                onTogglePin: item.isSideQuestion ? nil : {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    viewModel.togglePin(item: item)
-                                },
-                                onRename: item.isSideQuestion ? nil : {
-                                    conversationToRename = item
-                                    renameText = item.title
-                                    showRenameAlert = true
-                                },
-                                onArchive: item.isSideQuestion ? nil : {
-                                    conversationToArchive = item
-                                    showArchiveConfirm = true
-                                },
-                                onCopyId: {
-                                    copyConversationId(item.id)
-                                },
-                                onDelete: {
-                                    conversationToDelete = item
-                                    showDeleteConfirm = true
-                                }
-                            )),
+                        )),
                         matches: { id in id == item.id }
                     )
                     .listRowInsets(EdgeInsets(
-                        top: 6,
+                        top: isInWorkspaceFolder ? 4 : 6,
                         leading: 16,
-                        bottom: hasAttachedBranches ? 0 : 6,
+                        bottom: hasAttachedBranches ? 0 : (isInWorkspaceFolder ? 4 : 6),
                         trailing: 16
                     ))
                     .listRowSeparator(.hidden)
@@ -2081,6 +2281,16 @@ public struct ConversationListView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: viewModel.selectedWorkspaceFilter)
         .refreshable {
             await viewModel.pullToRefresh()
+        }
+        .onChange(of: pendingFolderScrollTargetID) { _, targetID in
+            guard let targetID else { return }
+            DispatchQueue.main.async {
+                withAnimation(.snappy(duration: 0.32, extraBounce: 0)) {
+                    listScrollProxy.scrollTo("ws-header-\(targetID)", anchor: .top)
+                }
+                pendingFolderScrollTargetID = nil
+            }
+        }
         }
     }
 
@@ -2437,22 +2647,24 @@ public struct ConversationListView: View {
         }
     }
     
-    private enum BranchAggregateStatus: Equatable {
-        case action
-        case error
-        case working
-        case draft
-        case unread
-        case none
-    }
-
     private enum ConversationListRow: Identifiable {
-        case conversation(ConversationItem, hasAttachedBranches: Bool)
-        case branchDrawer(parentId: String, branches: [ConversationItem], isExpanded: Bool, aggregateStatus: BranchAggregateStatus)
+        case workspaceHeader(ConversationListViewModel.WorkspaceSection, isFirstSection: Bool)
+        case workspaceOverflow(ConversationListViewModel.WorkspaceSection)
+        case conversation(ConversationItem, hasAttachedBranches: Bool, isInWorkspaceFolder: Bool)
+        case branchDrawer(
+            parentId: String,
+            branches: [ConversationItem],
+            isExpanded: Bool,
+            aggregateStatus: BranchAggregateStatus
+        )
 
         var id: String {
             switch self {
-            case .conversation(let item, _):
+            case .workspaceHeader(let section, _):
+                return "ws-header-\(section.id)"
+            case .workspaceOverflow(let section):
+                return "ws-overflow-\(section.id)"
+            case .conversation(let item, _, _):
                 return item.id
             case .branchDrawer(let parentId, _, _, _):
                 return "btw-drawer-\(parentId)"
@@ -2557,16 +2769,41 @@ public struct ConversationListView: View {
         return .none
     }
 
-    private func makeDisplayRows() -> [ConversationListRow] {
-        let _ = draftsVersion
-        let groups = ConversationListViewModel.groupConversationsWithBranches(viewModel.filteredConversations)
-        var rows: [ConversationListRow] = []
-        rows.reserveCapacity(groups.count * 2)
+    private func aggregateFolderStatus(
+        for groups: [ConversationListViewModel.BranchGroup]
+    ) -> (status: BranchAggregateStatus, unreadCount: Int, workingCount: Int) {
+        let allItems = groups.flatMap { [$0.root] + $0.branches }
+        let unreadCount = allItems.filter(\.isUnread).count
+        let workingCount = allItems.filter(\.isWorking).count
+        if allItems.contains(where: { $0.status.needsAction }) {
+            return (.action, unreadCount, workingCount)
+        }
+        if allItems.contains(where: { $0.status.isError }) {
+            return (.error, unreadCount, workingCount)
+        }
+        if workingCount > 0 {
+            return (.working, unreadCount, workingCount)
+        }
+        if allItems.contains(where: { $0.isDraft || CacheManager.shared.hasDraft(for: $0.id) }) {
+            return (.draft, unreadCount, workingCount)
+        }
+        if unreadCount > 0 {
+            return (.unread, unreadCount, workingCount)
+        }
+        return (.none, 0, 0)
+    }
+
+    private func appendGroupRows(
+        _ groups: [ConversationListViewModel.BranchGroup],
+        isInWorkspaceFolder: Bool,
+        into rows: inout [ConversationListRow]
+    ) {
         for group in groups {
             let hasBranches = !group.branches.isEmpty
             rows.append(.conversation(
                 group.root,
-                hasAttachedBranches: hasBranches
+                hasAttachedBranches: hasBranches,
+                isInWorkspaceFolder: isInWorkspaceFolder
             ))
             if hasBranches {
                 let agg = aggregateBranchStatus(for: group.branches)
@@ -2582,7 +2819,491 @@ public struct ConversationListView: View {
                 ))
             }
         }
+    }
+
+    private func makeDisplayRows(sections: [ConversationListViewModel.WorkspaceSection]) -> [ConversationListRow] {
+        let _ = draftsVersion
+        if viewModel.isGroupedByWorkspace {
+            var rows: [ConversationListRow] = []
+            rows.reserveCapacity(sections.count * 4)
+            for (idx, section) in sections.enumerated() {
+                rows.append(.workspaceHeader(section, isFirstSection: idx == 0))
+                if !section.isCollapsed {
+                    appendGroupRows(section.visibleGroups, isInWorkspaceFolder: true, into: &rows)
+                    if section.hiddenOverflowCount > 0 || section.isOverflowExpanded {
+                        rows.append(.workspaceOverflow(section))
+                    }
+                }
+            }
+            return rows
+        }
+
+        let groups = ConversationListViewModel.groupConversationsWithBranches(viewModel.filteredConversations)
+        var rows: [ConversationListRow] = []
+        rows.reserveCapacity(groups.count * 2)
+        appendGroupRows(groups, isInWorkspaceFolder: false, into: &rows)
         return rows
+    }
+
+    private func workspaceSectionsToolbar(sections: [ConversationListViewModel.WorkspaceSection]) -> some View {
+        let isGrouped = viewModel.isGroupedByWorkspace
+        let allCollapsed = isGrouped && viewModel.areAllFoldersCollapsed(in: sections)
+        let isCreation = settings.conversationListOrder == .creationTime
+
+        return HStack(spacing: 8) {
+            if isGrouped && sections.count > 1 {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    workspaceDrawer.open(animated: true)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.indigo)
+                        Text(String(localized: "\(sections.count) 个工作区"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary.opacity(0.85))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 8.5)
+                    .padding(.vertical, 4.5)
+                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityHint(String(localized: "打开左侧工作区快速定位抽屉，也可从屏幕左边缘右滑唤出"))
+            } else {
+                HStack(spacing: 5) {
+                    Image(systemName: isGrouped ? "folder.fill" : "tray.full.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(isGrouped
+                         ? String(localized: "\(sections.count) 个工作区")
+                         : String(localized: "全部会话 (\(viewModel.totalVisibleCount))"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            if isGrouped && sections.count > 1 {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    conversationDragState.reset()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        viewModel.toggleAllFoldersCollapse(in: sections)
+                    }
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(allCollapsed ? String(localized: "全部展开") : String(localized: "全部收起"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4.5)
+                    .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.borderless)
+            }
+
+            Menu {
+                Section(String(localized: "会话列表排序")) {
+                    Button {
+                        guard settings.conversationListOrder != .creationTime else { return }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                            settings.conversationListOrder = .creationTime
+                        }
+                    } label: {
+                        Label(
+                            String(localized: "创建时间（支持拖动排序）"),
+                            systemImage: isCreation ? "checkmark" : "arrow.up.arrow.down"
+                        )
+                    }
+
+                    Button {
+                        guard settings.conversationListOrder != .recentActivity else { return }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                            settings.conversationListOrder = .recentActivity
+                        }
+                    } label: {
+                        Label(
+                            String(localized: "最近活动"),
+                            systemImage: !isCreation ? "checkmark" : "clock.arrow.circlepath"
+                        )
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        settings.groupConversationsByWorkspace.toggle()
+                    }
+                } label: {
+                    Label(
+                        String(localized: "按工作区折叠分组"),
+                        systemImage: settings.groupConversationsByWorkspace ? "checkmark" : "folder"
+                    )
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: isCreation ? "arrow.up.arrow.down" : "clock.arrow.circlepath")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(isCreation ? String(localized: "创建时间") : String(localized: "最近活动"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                .foregroundStyle(isCreation ? Color.indigo : .secondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
+                .background(
+                    isCreation ? Color.indigo.opacity(0.11) : Color(uiColor: .secondarySystemBackground),
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func folderAggregateBadge(
+        status: BranchAggregateStatus,
+        unreadCount: Int,
+        workingCount: Int
+    ) -> some View {
+        switch status {
+        case .action:
+            Text("Action")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.blue)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.blue.opacity(0.15), in: Capsule())
+        case .error:
+            Text("Error")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.red)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.red.opacity(0.15), in: Capsule())
+        case .working:
+            HStack(spacing: 3.5) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(.green)
+                Text(workingCount > 1 ? "\(workingCount)" : "Working")
+                    .lineLimit(1)
+            }
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.green)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(0.15), in: Capsule())
+        case .draft:
+            Text("DRAFT")
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(.yellow)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2)
+                .background(Color.yellow.opacity(0.15), in: Capsule())
+        case .unread:
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.blue)
+                    .frame(width: 6, height: 6)
+                if unreadCount > 1 {
+                    Text("\(unreadCount)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.blue)
+                }
+            }
+            .padding(.horizontal, unreadCount > 1 ? 5.5 : 3)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(unreadCount > 1 ? 0.12 : 0), in: Capsule())
+        case .none:
+            EmptyView()
+        }
+    }
+
+    private func workspaceFolderHeaderRow(
+        section: ConversationListViewModel.WorkspaceSection,
+        allSections: [ConversationListViewModel.WorkspaceSection]
+    ) -> some View {
+        let agg = aggregateFolderStatus(for: section.groups)
+        let allCollapsed = viewModel.areAllFoldersCollapsed(in: allSections)
+        let canDragFolder = viewModel.canDragReorderFolders && viewModel.reorderableFolderPeerCount(for: section.id, in: allSections) >= 2
+        let folderSource: FolderOrderDragSource? = canDragFolder
+            ? FolderOrderDragSource(
+                id: section.id,
+                isPinned: section.isPinned,
+                epoch: GatewayRuntimeState.shared.epoch
+            )
+            : nil
+
+        let headerBody = HStack(spacing: 8) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                conversationDragState.reset()
+                swipedBranchChildId = nil
+                withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+                    viewModel.toggleFolderCollapse(section.id)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(section.isCollapsed ? 0 : 90))
+                        .animation(.snappy(duration: 0.24, extraBounce: 0), value: section.isCollapsed)
+                        .frame(width: 12, height: 12)
+
+                    Image(systemName: section.isPureChat
+                          ? "bubble.left.and.bubble.right.fill"
+                          : "folder.fill")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(section.isPinned ? Color.orange : Color.indigo)
+
+                    if section.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.orange)
+                    }
+
+                    Text(section.title)
+                        .font(.system(size: 13.5, weight: .semibold, design: section.isPureChat ? .default : .monospaced))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if let subtitle = section.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+
+                    if section.isScheduledTask {
+                        Image(systemName: "alarm")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+
+                    Text("\(section.totalConversationCount)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .fixedSize()
+
+                    Spacer(minLength: 4)
+
+                    if section.isCollapsed {
+                        folderAggregateBadge(
+                            status: agg.status,
+                            unreadCount: agg.unreadCount,
+                            workingCount: agg.workingCount
+                        )
+                    }
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                startNewConversation(in: section)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Color(uiColor: .tertiarySystemFill).opacity(0.85), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(section.isCollapsed
+                      ? Color(uiColor: .secondarySystemBackground).opacity(0.88)
+                      : Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.03))
+        )
+
+        return WorkspaceFolderOrderDrop(
+            source: folderSource,
+            isHighlighted: highlightedFolderID == section.id,
+            dragState: conversationDragState,
+            header: headerBody,
+            onDropFolder: { dragged, after in
+                let currentSections = viewModel.makeWorkspaceSections(from: viewModel.filteredConversations)
+                return withAnimation(.snappy(duration: 0.28, extraBounce: 0)) {
+                    viewModel.moveFolder(
+                        dragged.id,
+                        relativeTo: section.id,
+                        after: after,
+                        in: currentSections,
+                        gatewayEpoch: dragged.epoch
+                    )
+                }
+            }
+        )
+        .contextMenu {
+            Button {
+                startNewConversation(in: section)
+            } label: {
+                Label(String(localized: "在此工作区新建会话"), systemImage: "plus.bubble")
+            }
+
+            Button {
+                let targetFilter: ConversationListViewModel.WorkspaceFilter = section.isPureChat
+                    ? .chat
+                    : .workspace(section.workspaceName)
+                selectWorkspaceFilter(targetFilter)
+            } label: {
+                Label(String(localized: "仅看此工作区"), systemImage: "line.3.horizontal.decrease.circle")
+            }
+
+            Divider()
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                    viewModel.togglePinFolder(section.id)
+                }
+            } label: {
+                Label(
+                    section.isPinned ? String(localized: "取消置顶工作区") : String(localized: "置顶工作区"),
+                    systemImage: section.isPinned ? "pin.slash" : "pin"
+                )
+            }
+
+            if viewModel.canMoveFolder(section.id, down: false, in: allSections) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        viewModel.moveFolder(section.id, down: false, in: allSections)
+                    }
+                } label: {
+                    Label(String(localized: "上移工作区"), systemImage: "arrow.up")
+                }
+            }
+
+            if viewModel.canMoveFolder(section.id, down: true, in: allSections) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        viewModel.moveFolder(section.id, down: true, in: allSections)
+                    }
+                } label: {
+                    Label(String(localized: "下移工作区"), systemImage: "arrow.down")
+                }
+            }
+
+            if viewModel.hasCustomFolderOrder {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        viewModel.resetCustomFolderOrder()
+                    }
+                } label: {
+                    Label(String(localized: "恢复默认工作区顺序"), systemImage: "arrow.counterclockwise.circle")
+                }
+            }
+
+            if settings.conversationListOrder == .creationTime && section.hasCustomOrder {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    viewModel.resetManualOrder(forFolderID: section.id)
+                } label: {
+                    Label(String(localized: "恢复默认创建时间顺序"), systemImage: "arrow.counterclockwise")
+                }
+            }
+
+            if allSections.count > 1 {
+                Divider()
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        viewModel.toggleAllFoldersCollapse(in: allSections)
+                    }
+                } label: {
+                    Label(
+                        allCollapsed ? String(localized: "展开全部工作区") : String(localized: "折叠全部工作区"),
+                        systemImage: allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical"
+                    )
+                }
+            }
+        }
+    }
+
+    private func workspaceOverflowRow(section: ConversationListViewModel.WorkspaceSection) -> some View {
+        let hiddenAgg = aggregateFolderStatus(for: section.hiddenGroups)
+        let isExpanded = section.isOverflowExpanded
+
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+                viewModel.toggleFolderOverflow(section.id)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isExpanded ? "chevron.up" : "ellipsis")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(isExpanded
+                     ? String(localized: "收起较早会话")
+                     : String(localized: "展开其余 \(section.hiddenOverflowCount) 个会话"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                if !isExpanded && hiddenAgg.status != .none {
+                    folderAggregateBadge(
+                        status: hiddenAgg.status,
+                        unreadCount: hiddenAgg.unreadCount,
+                        workingCount: hiddenAgg.workingCount
+                    )
+                }
+
+                Spacer(minLength: 4)
+
+                if !isExpanded {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemBackground).opacity(0.6))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func branchGroupDrawer(
@@ -2840,7 +3561,7 @@ public struct ConversationListView: View {
     }
 
     @ViewBuilder
-    private func conversationCard(for item: ConversationItem, isTooltipAnchorCard: Bool = false) -> some View {
+    private func conversationCard(for item: ConversationItem, isInWorkspaceFolder: Bool = false, isTooltipAnchorCard: Bool = false) -> some View {
         let _ = draftsVersion
         let hasDraft = item.isDraft || CacheManager.shared.hasDraft(for: item.id)
         let isRecording = audioRecorder.isRecording && audioRecorder.currentCascadeId == item.id
@@ -2848,7 +3569,13 @@ public struct ConversationListView: View {
         if item.isSideQuestion {
             sideQuestionStandaloneCard(item: item, hasDraft: hasDraft)
         } else {
-            standardConversationCard(for: item, hasDraft: hasDraft, isRecording: isRecording, isTooltipAnchorCard: isTooltipAnchorCard)
+            standardConversationCard(
+                for: item,
+                hasDraft: hasDraft,
+                isRecording: isRecording,
+                isInWorkspaceFolder: isInWorkspaceFolder,
+                isTooltipAnchorCard: isTooltipAnchorCard
+            )
         }
     }
 
@@ -2996,7 +3723,13 @@ public struct ConversationListView: View {
         .hoverEffect(.highlight)
     }
 
-    private func standardConversationCard(for item: ConversationItem, hasDraft: Bool, isRecording: Bool, isTooltipAnchorCard: Bool = false) -> some View {
+    private func standardConversationCard(
+        for item: ConversationItem,
+        hasDraft: Bool,
+        isRecording: Bool,
+        isInWorkspaceFolder: Bool = false,
+        isTooltipAnchorCard: Bool = false
+    ) -> some View {
         let indent = CGFloat(min(item.nestingDepth, 3) * 14)
         
         return VStack(alignment: .leading, spacing: 8) {
@@ -3122,46 +3855,91 @@ public struct ConversationListView: View {
             
             HStack {
                 HStack(spacing: 4) {
-                    let displayWs = item.isPureChat ? String(localized: "Chat") : item.workspaceName
-                    Button {
-                        toggleWorkspaceFilter(for: item)
-                    } label: {
-                        Image(systemName: item.isPureChat ? "bubble.left" : "folder")
-                            .font(.system(size: item.isPureChat ? 10.5 : 11))
-                            .frame(width: 15, height: 14)
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 5)
-                            .contentShape(Rectangle())
-                            .onGeometryChange(for: CGRect.self) { proxy in
-                                isTooltipAnchorCard ? proxy.frame(in: .global) : .zero
-                            } action: { newRect in
-                                guard isTooltipAnchorCard, newRect.width > 0 else { return }
-                                if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
-                                    firstCardWorkspaceIconRect = newRect
-                                    scheduleHomeDiscoveryTooltipIfNeeded()
-                                }
+                    if isInWorkspaceFolder {
+                        if let pr = item.pullRequest {
+                            GitHubPRPillBadge(item: pr, compact: true)
+                        } else if let branch = item.normalizedBranchName {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.triangle.branch")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(branch)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
-                    }
-                    .buttonStyle(.borderless)
-                    .padding(.vertical, -6)
-                    .padding(.horizontal, -5)
-                    .accessibilityLabel(String(localized: "筛选 \(displayWs) 的会话"))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        } else if settings.conversationListOrder == .creationTime, !item.createdTimeDisplayString.isEmpty {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 10))
+                                Text(String(localized: "创建 \(item.createdTimeDisplayString)"))
+                                    .font(.system(size: 11.5))
+                                    .lineLimit(1)
+                            }
+                        } else if item.isScheduledTask && !item.isPureChat {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "alarm")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                Text("定时任务")
+                                    .font(.system(size: 11.5))
+                                    .lineLimit(1)
+                            }
+                        }
+                    } else {
+                        let displayWs = item.isPureChat ? String(localized: "Chat") : item.workspaceName
+                        Button {
+                            toggleWorkspaceFilter(for: item)
+                        } label: {
+                            Image(systemName: item.isPureChat ? "bubble.left" : "folder")
+                                .font(.system(size: item.isPureChat ? 10.5 : 11))
+                                .frame(width: 15, height: 14)
+                                .padding(.vertical, 6)
+                                .padding(.horizontal, 5)
+                                .contentShape(Rectangle())
+                                .onGeometryChange(for: CGRect.self) { proxy in
+                                    isTooltipAnchorCard ? proxy.frame(in: .global) : .zero
+                                } action: { newRect in
+                                    guard isTooltipAnchorCard, newRect.width > 0 else { return }
+                                    if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
+                                        firstCardWorkspaceIconRect = newRect
+                                        scheduleHomeDiscoveryTooltipIfNeeded()
+                                    }
+                                }
+                        }
+                        .buttonStyle(.borderless)
+                        .padding(.vertical, -6)
+                        .padding(.horizontal, -5)
+                        .accessibilityLabel(String(localized: "筛选 \(displayWs) 的会话"))
 
-                    Text(displayWs)
-                        .font(.system(size: 12, design: item.isPureChat ? .default : .monospaced))
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-
-                    if item.isScheduledTask && !item.isPureChat {
-                        Image(systemName: "alarm")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .fixedSize()
+                        Text(displayWs)
+                            .font(.system(size: 12, design: item.isPureChat ? .default : .monospaced))
+                            .lineLimit(1)
                             .allowsHitTesting(false)
-                            .accessibilityLabel(String(localized: "定时任务"))
-                    }
 
-                    if let pr = item.pullRequest {
-                        GitHubPRPillBadge(item: pr, compact: true)
+                        if item.isScheduledTask && !item.isPureChat {
+                            Image(systemName: "alarm")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .fixedSize()
+                                .allowsHitTesting(false)
+                                .accessibilityLabel(String(localized: "定时任务"))
+                        }
+
+                        if let pr = item.pullRequest {
+                            GitHubPRPillBadge(item: pr, compact: true)
+                        } else if let branch = item.normalizedBranchName {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: "arrow.triangle.branch")
+                                    .font(.system(size: 9, weight: .semibold))
+                                Text(branch)
+                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        }
                     }
                 }
                 .foregroundColor(.secondary)
@@ -4267,6 +5045,9 @@ private struct RowActions: ViewModifier {
     let isSplit: Bool
     let item: ConversationItem
     var onTogglePin: (() -> Void)? = nil
+    var onMoveToTop: (() -> Void)? = nil
+    var onMoveUp: (() -> Void)? = nil
+    var onMoveDown: (() -> Void)? = nil
     var onRename: (() -> Void)? = nil
     var onArchive: (() -> Void)? = nil
     let onCopyId: () -> Void
@@ -4282,6 +5063,25 @@ private struct RowActions: ViewModifier {
                         item.isPinned ? String(localized: "取消置顶") : String(localized: "置顶"),
                         systemImage: item.isPinned ? "pin.slash" : "pin"
                     )
+                }
+            }
+            if onMoveToTop != nil || onMoveUp != nil || onMoveDown != nil {
+                Section {
+                    if let onMoveToTop {
+                        Button(action: onMoveToTop) {
+                            Label(String(localized: "移至文件夹顶部"), systemImage: "arrow.up.to.line")
+                        }
+                    }
+                    if let onMoveUp {
+                        Button(action: onMoveUp) {
+                            Label(String(localized: "上移"), systemImage: "arrow.up")
+                        }
+                    }
+                    if let onMoveDown {
+                        Button(action: onMoveDown) {
+                            Label(String(localized: "下移"), systemImage: "arrow.down")
+                        }
+                    }
                 }
             }
             if !item.isDraft {
@@ -4834,6 +5634,341 @@ private struct ToolbarNewChatControl: UIViewRepresentable {
             default:
                 break
             }
+        }
+    }
+}
+
+fileprivate enum BranchAggregateStatus: Equatable {
+    case action
+    case error
+    case working
+    case draft
+    case unread
+    case none
+}
+
+/// 隔离观察 WorkspaceDrawerController 的轻量抽屉宿主：
+/// - 抽屉拉出、滑动、收起过程中仅重绘本视图的 `.offset` 与遮罩透明度，`ConversationListView` 列表本体 0 次重绘；
+/// - 打开时快照工作区列表，避免拖动过程中 120Hz 重复分组计算；
+/// - 采用轻量渐变边缘阴影替代实时离屏模糊阴影，收起动画全程保持挂载直至完全归位后再释放。
+private struct WorkspaceQuickDrawerHostView: View {
+    @Bindable var controller: WorkspaceDrawerController
+    let drawerWidth: CGFloat
+    let isGroupedByWorkspace: Bool
+    let loadSections: () -> [ConversationListViewModel.WorkspaceSection]
+    let areAllCollapsed: ([ConversationListViewModel.WorkspaceSection]) -> Bool
+    let aggregateStatus: ([ConversationListViewModel.BranchGroup]) -> (status: BranchAggregateStatus, unreadCount: Int, workingCount: Int)
+    let onToggleAllCollapse: ([ConversationListViewModel.WorkspaceSection]) -> Void
+    let onJumpToFolder: (ConversationListViewModel.WorkspaceSection) -> Void
+    let onStartNewConversation: (ConversationListViewModel.WorkspaceSection) -> Void
+
+    @State private var cachedSections: [ConversationListViewModel.WorkspaceSection] = []
+    @State private var closeDragStartProgress: CGFloat? = nil
+    @State private var isHorizontalClosingDrag: Bool? = nil
+
+    var body: some View {
+        Group {
+            if controller.isMounted {
+                let p = max(0, min(1, controller.progress))
+                let slideOffset = -drawerWidth * (1.0 - p)
+
+                ZStack(alignment: .leading) {
+                    Color.black
+                        .opacity(0.32 * Double(p))
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            controller.close(animated: true)
+                        }
+
+                    HStack(spacing: 0) {
+                        WorkspaceDrawerPanelContent(
+                            sections: cachedSections,
+                            isGroupedByWorkspace: isGroupedByWorkspace,
+                            allCollapsed: areAllCollapsed(cachedSections),
+                            aggregateStatus: aggregateStatus,
+                            onToggleAllCollapse: {
+                                onToggleAllCollapse(cachedSections)
+                                cachedSections = loadSections()
+                            },
+                            onClose: {
+                                controller.close(animated: true)
+                            },
+                            onJumpToFolder: onJumpToFolder,
+                            onStartNewConversation: onStartNewConversation
+                        )
+                        .frame(width: drawerWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(
+                            Color(uiColor: .systemBackground)
+                                .ignoresSafeArea()
+                        )
+                        .overlay(alignment: .trailing) {
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.10))
+                                .frame(width: 0.65)
+                                .ignoresSafeArea()
+                        }
+
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.14 * Double(p)), Color.clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 14)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                    }
+                    .offset(x: slideOffset)
+                }
+                .allowsHitTesting(controller.isPresented || controller.isDragging)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            if isHorizontalClosingDrag == nil {
+                                let dx = abs(value.translation.width)
+                                let dy = abs(value.translation.height)
+                                if dx < 4 && dy < 4 { return }
+                                isHorizontalClosingDrag = (dx > dy * 1.15 && value.translation.width < 0)
+                                if isHorizontalClosingDrag == true {
+                                    closeDragStartProgress = controller.progress
+                                }
+                            }
+                            guard isHorizontalClosingDrag == true, let startP = closeDragStartProgress else { return }
+                            let deltaP = value.translation.width / max(drawerWidth, 1)
+                            controller.updateDrag(progress: startP + deltaP)
+                        }
+                        .onEnded { value in
+                            let wasClosing = isHorizontalClosingDrag == true
+                            isHorizontalClosingDrag = nil
+                            closeDragStartProgress = nil
+                            guard wasClosing else { return }
+                            let leftward = max(0, -value.translation.width)
+                            let predictedLeftward = max(0, -value.predictedEndTranslation.width)
+                            let shouldClose = leftward > drawerWidth * 0.20 || predictedLeftward > drawerWidth * 0.36
+                            controller.endDrag(shouldOpen: !shouldClose)
+                        }
+                )
+            }
+        }
+        .onChange(of: controller.isMounted) { _, mounted in
+            if mounted {
+                cachedSections = loadSections()
+            } else {
+                cachedSections = []
+                isHorizontalClosingDrag = nil
+                closeDragStartProgress = nil
+            }
+        }
+    }
+}
+
+private struct WorkspaceDrawerPanelContent: View {
+    let sections: [ConversationListViewModel.WorkspaceSection]
+    let isGroupedByWorkspace: Bool
+    let allCollapsed: Bool
+    let aggregateStatus: ([ConversationListViewModel.BranchGroup]) -> (status: BranchAggregateStatus, unreadCount: Int, workingCount: Int)
+    let onToggleAllCollapse: () -> Void
+    let onClose: () -> Void
+    let onJumpToFolder: (ConversationListViewModel.WorkspaceSection) -> Void
+    let onStartNewConversation: (ConversationListViewModel.WorkspaceSection) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.indigo)
+                Text(String(localized: "工作区快速定位"))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+
+                if sections.count > 1 && isGroupedByWorkspace {
+                    Button(action: onToggleAllCollapse) {
+                        Text(allCollapsed ? String(localized: "全展开") : String(localized: "全收起"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.indigo)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.indigo.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "关闭工作区抽屉"))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            Divider()
+                .opacity(0.6)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 6) {
+                    ForEach(sections) { section in
+                        let agg = aggregateStatus(section.groups)
+                        HStack(spacing: 8) {
+                            Button {
+                                onJumpToFolder(section)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(section.isPinned ? Color.orange : Color.indigo)
+                                        .frame(width: 18)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 4) {
+                                            if section.isPinned {
+                                                Image(systemName: "pin.fill")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .foregroundStyle(.orange)
+                                            }
+                                            Text(section.title)
+                                                .font(.system(size: 13.5, weight: .semibold, design: section.isPureChat ? .default : .monospaced))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                        }
+                                        if let subtitle = section.subtitle, !subtitle.isEmpty {
+                                            Text(subtitle)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.head)
+                                        }
+                                    }
+
+                                    Spacer(minLength: 4)
+
+                                    drawerStatusBadge(
+                                        status: agg.status,
+                                        unreadCount: agg.unreadCount,
+                                        workingCount: agg.workingCount
+                                    )
+
+                                    Text("\(section.totalConversationCount)")
+                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6.5)
+                                        .padding(.vertical, 2)
+                                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                }
+                                .padding(.vertical, 8)
+                                .padding(.leading, 10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                onStartNewConversation(section)
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 26, height: 26)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 8)
+                            .accessibilityLabel(String(localized: "在 \(section.title) 新建会话"))
+                        }
+                        .background(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(Color(uiColor: .secondarySystemBackground).opacity(section.isCollapsed ? 0.55 : 0.92))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(Color.primary.opacity(section.isCollapsed ? 0.04 : 0.08), lineWidth: 0.8)
+                        )
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            }
+
+            Divider()
+                .opacity(0.5)
+
+            HStack(spacing: 6) {
+                Image(systemName: "hand.point.up.left.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Text(String(localized: "点击跳转定位 · 长按列表内标题或卡片可拖动排序"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+    }
+
+    @ViewBuilder
+    private func drawerStatusBadge(status: BranchAggregateStatus, unreadCount: Int, workingCount: Int) -> some View {
+        switch status {
+        case .action:
+            Text("Action")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.orange)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.orange.opacity(0.14), in: Capsule())
+        case .error:
+            Text("Error")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.red)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.red.opacity(0.12), in: Capsule())
+        case .working:
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 5.5, height: 5.5)
+                if workingCount > 1 {
+                    Text("\(workingCount)")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.green)
+                }
+            }
+            .padding(.horizontal, workingCount > 1 ? 5.5 : 3)
+            .padding(.vertical, 2)
+            .background(Color.green.opacity(workingCount > 1 ? 0.12 : 0), in: Capsule())
+        case .draft:
+            Text("DRAFT")
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundColor(.orange)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2)
+                .background(Color.orange.opacity(0.12), in: Capsule())
+        case .unread:
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.blue)
+                    .frame(width: 6, height: 6)
+                if unreadCount > 1 {
+                    Text("\(unreadCount)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.blue)
+                }
+            }
+            .padding(.horizontal, unreadCount > 1 ? 5.5 : 3)
+            .padding(.vertical, 2)
+            .background(Color.blue.opacity(unreadCount > 1 ? 0.12 : 0), in: Capsule())
+        case .none:
+            EmptyView()
         }
     }
 }

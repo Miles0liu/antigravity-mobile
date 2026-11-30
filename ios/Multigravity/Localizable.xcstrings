@@ -397,6 +397,34 @@
         }
       }
     },
+    "%@ 过期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exp %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ まで"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 过期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 到期"
+          }
+        }
+      }
+    },
     "%@%@": {
       "shouldTranslate": false
     },
@@ -1521,6 +1549,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 字"
+          }
+        }
+      }
+    },
+    "%lld 字 · %lld 行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld chars · %2$lld lines"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld 文字 · %2$lld 行"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld 字 · %2$lld 行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld 字 · %2$lld 行"
           }
         }
       }
@@ -3876,6 +3932,34 @@
         }
       }
     },
+    "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your API key is stored only on your local gateway (~/.multigravity/ai_assist_prefs.json with 0600 permissions), never echoed in cleartext, and consumes zero Antigravity quota."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API キーはローカルゲートウェイ（~/.multigravity/ai_assist_prefs.json、権限 0600）にのみ保存され、平文で返送されず、Antigravity アカウント枠を消費しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key 僅以 0600 權限保存在您的電腦本機網關（~/.multigravity/ai_assist_prefs.json），不會回傳明文，也不消耗 Antigravity 帳號額度。"
+          }
+        }
+      }
+    },
     "API 估算 (USD)": {
       "localizations": {
         "en": {
@@ -4526,6 +4610,34 @@
         }
       }
     },
+    "Claude Weekly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Weekly"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude 週間"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Weekly"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude 每週"
+          }
+        }
+      }
+    },
     "Claude · 5h": {
       "localizations": {
         "en": {
@@ -5001,6 +5113,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gemini"
+          }
+        }
+      }
+    },
+    "Gemini Weekly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini Weekly"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 週間"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini Weekly"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 每週"
           }
         }
       }
@@ -9874,6 +10014,62 @@
         }
       }
     },
+    "上移": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Up"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上へ移動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移"
+          }
+        }
+      }
+    },
+    "上移工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Workspace Up"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを上へ移動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移工作區"
+          }
+        }
+      }
+    },
     "下一张": {
       "localizations": {
         "en": {
@@ -10039,6 +10235,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "下滑"
+          }
+        }
+      }
+    },
+    "下移": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Down"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下へ移動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移"
+          }
+        }
+      }
+    },
+    "下移工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Workspace Down"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを下へ移動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移工作區"
           }
         }
       }
@@ -10376,6 +10628,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "嚴格審核"
+          }
+        }
+      }
+    },
+    "严格审批（命令/修改需确认）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strict Review (Ask before commands/edits)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "厳格承認（コマンド・編集前に確認）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "严格审批（命令/修改需确认）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "嚴格審批（指令/修改需確認）"
           }
         }
       }
@@ -10802,6 +11082,34 @@
         }
       }
     },
+    "仅看此工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter This Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このワークスペースのみ表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅看此工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅看此工作區"
+          }
+        }
+      }
+    },
     "今天": {
       "localizations": {
         "en": {
@@ -11078,6 +11386,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "程式碼還原變更"
+          }
+        }
+      }
+    },
+    "代码块": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码块"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "程式碼區塊"
           }
         }
       }
@@ -11739,6 +12075,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "對話內快捷入口"
+          }
+        }
+      }
+    },
+    "会话列表排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation List Order"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話一覧の並び順"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话列表排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會話列表排序"
           }
         }
       }
@@ -12810,6 +13174,34 @@
         }
       }
     },
+    "修改全局默认 (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Default (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グローバル既定を変更 (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改全局默认 (%@)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改全域預設 (%@)"
+          }
+        }
+      }
+    },
     "停止": {
       "localizations": {
         "en": {
@@ -13763,6 +14155,118 @@
         }
       }
     },
+    "全屏编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-Screen Editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全画面編集"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏编辑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全螢幕編輯"
+          }
+        }
+      }
+    },
+    "全屏编辑指令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand prompt editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロンプトを全画面で編集"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏编辑指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全螢幕編輯指令"
+          }
+        }
+      }
+    },
+    "全展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて展開"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全展开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全展開"
+          }
+        }
+      }
+    },
+    "全收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて折りたたむ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全收起"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全收合"
+          }
+        }
+      }
+    },
     "全自动 (无沙箱)": {
       "extractionState": "manual",
       "localizations": {
@@ -13788,6 +14292,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "全自動 (無沙盒)"
+          }
+        }
+      }
+    },
+    "全自动 Turbo（无沙箱全放行）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo Auto (Unsandboxed full auto)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全自動 Turbo（サンドボックスなし）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全自动 Turbo（无沙箱全放行）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全自動 Turbo（無沙箱全放行）"
           }
         }
       }
@@ -13960,6 +14492,34 @@
         }
       }
     },
+    "全部展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて展開"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部展开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部展開"
+          }
+        }
+      }
+    },
     "全部已完成": {
       "localizations": {
         "en": {
@@ -14044,6 +14604,62 @@
         }
       }
     },
+    "全部收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて折りたたむ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部收起"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部收起"
+          }
+        }
+      }
+    },
+    "全部显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部顯示"
+          }
+        }
+      }
+    },
     "全部模板已加入长按快捷菜单": {
       "localizations": {
         "en": {
@@ -14124,6 +14740,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部輪次"
+          }
+        }
+      }
+    },
+    "全部隐藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide All"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて非表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部隐藏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部隱藏"
           }
         }
       }
@@ -14458,6 +15102,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "關閉"
+          }
+        }
+      }
+    },
+    "关闭工作区抽屉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close workspace drawer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースドロワーを閉じる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭工作区抽屉"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉工作區抽屜"
           }
         }
       }
@@ -15768,6 +16440,34 @@
         }
       }
     },
+    "创建 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Created %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 作成"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建立 %@"
+          }
+        }
+      }
+    },
     "创建 / 更新 Worktree PR": {
       "localizations": {
         "en": {
@@ -15989,6 +16689,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "建立時間"
+          }
+        }
+      }
+    },
+    "创建时间固定与自定义拖动排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creation-Time Stability & Custom Drag Order"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作成日時順の固定とカスタムドラッグ並べ替え"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建时间固定与自定义拖动排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建立時間固定與自訂拖曳排序"
+          }
+        }
+      }
+    },
+    "创建时间（支持拖动排序）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creation Time (Drag to Reorder)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作成日時（ドラッグで並べ替え）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建时间（支持拖动排序）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建立時間（支援拖曳排序）"
           }
         }
       }
@@ -18011,6 +18767,34 @@
         }
       }
     },
+    "取消置顶工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースのピン留めを解除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消置顶工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消置頂工作區"
+          }
+        }
+      }
+    },
     "取消静音麦克风": {
       "localizations": {
         "en": {
@@ -18175,6 +18959,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "可執行本機指令"
+          }
+        }
+      }
+    },
+    "可核销": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用可能"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可核销"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可使用"
           }
         }
       }
@@ -19738,6 +20550,34 @@
         }
       }
     },
+    "在列表顶部切换为「创建时间」后，打开或回复会话不会打乱位置；按住卡片右侧「≡」把手即可零延迟上下拖动自定义顺序，新会话自动排在文件夹顶部。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Creation Time at the top of the list so opening or replying never shuffles positions. Drag the right ≡ handle to customize order within a folder; new chats appear at the top."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リスト上部で「作成日時」に切り替えると、会話を開いたり返信しても位置が変わりません。右側の「≡」ハンドルをドラッグしてフォルダ内の順序を自在に調整でき、新しい会話は先頭に表示されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在列表顶部切换为「创建时间」后，打开或回复会话不会打乱位置；按住卡片右侧「≡」把手即可零延迟上下拖动自定义顺序，新会话自动排在文件夹顶部。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在列表頂部切換為「建立時間」後，開啟或回覆會話不會打亂位置；按住卡片右側「≡」把手即可零延遲上下拖曳自訂順序，新會話自動排在資料夾頂部。"
+          }
+        }
+      }
+    },
     "在官方市场中搜索「%@」": {
       "localizations": {
         "en": {
@@ -19818,6 +20658,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "在文件中尋找..."
+          }
+        }
+      }
+    },
+    "在此工作区新建会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Conversation in Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このワークスペースで新しい会話"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此工作区新建会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此工作區新建會話"
+          }
+        }
+      }
+    },
+    "在此畅快编写长指令、粘贴代码或整理需求...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write long prompts, paste code snippets, or organize requirements..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長文の指示やコードの貼り付け、要件の整理を快適に入力できます..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此畅快编写长指令、粘贴代码或整理需求..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此暢快編寫長指令、貼上程式碼或整理需求..."
           }
         }
       }
@@ -22096,6 +22992,34 @@
         }
       }
     },
+    "实时活动与灵动岛": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Activities & Dynamic Island"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブアクティビティと Dynamic Island"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时活动与灵动岛"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即時動態與動態島"
+          }
+        }
+      }
+    },
     "实时语音对话": {
       "localizations": {
         "en": {
@@ -23215,6 +24139,62 @@
         }
       }
     },
+    "展开全部工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand All Workspaces"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのワークスペースを展開"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开全部工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開全部工作區"
+          }
+        }
+      }
+    },
+    "展开其余 %lld 个会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show %lld More"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残り %lld 件を表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开其余 %lld 个会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開其餘 %lld 個會話"
+          }
+        }
+      }
+    },
     "展开前文": {
       "localizations": {
         "en": {
@@ -23392,6 +24372,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "展開檢索與指令步驟；關閉後收合為單行摘要"
+          }
+        }
+      }
+    },
+    "展开翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On-Expand Translate"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開時翻訳"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開翻譯"
           }
         }
       }
@@ -23593,6 +24601,34 @@
         }
       }
     },
+    "工作区快速定位": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspaces"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース一覧"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区快速定位"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區快速定位"
+          }
+        }
+      }
+    },
     "工作区技能": {
       "localizations": {
         "en": {
@@ -23617,6 +24653,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作區技能"
+          }
+        }
+      }
+    },
+    "工作区折叠分组与秒开新会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsible Workspace Folders & Quick New Chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースの折りたたみと素早い新規会話"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区折叠分组与秒开新会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區摺疊分組與秒開新會話"
           }
         }
       }
@@ -24684,6 +25748,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "已加入網站白名單"
+          }
+        }
+      }
+    },
+    "已加密保存在网关，留空保持不变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved on gateway; leave empty to keep unchanged"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイに保存済み（空欄でそのまま維持）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已加密保存在网关，留空保持不变"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存在網關，留空保持不變"
           }
         }
       }
@@ -26617,6 +27709,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "已轉發回呼至電腦端"
+          }
+        }
+      }
+    },
+    "已过期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "期限切れ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已过期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已過期"
           }
         }
       }
@@ -29659,6 +30779,34 @@
         }
       }
     },
+    "快捷服务商预设": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Provider Presets"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダプリセット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷服务商预设"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷服務商預設"
+          }
+        }
+      }
+    },
     "思考中": {
       "localizations": {
         "en": {
@@ -29767,6 +30915,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "還原預設"
+          }
+        }
+      }
+    },
+    "恢复默认创建时间顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset to Creation Order"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作成日時順にリセット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认创建时间顺序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復預設建立時間順序"
+          }
+        }
+      }
+    },
+    "恢复默认工作区顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Workspace Order"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース順をリセット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认工作区顺序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復預設工作區順序"
           }
         }
       }
@@ -30247,6 +31451,34 @@
         }
       }
     },
+    "打开工作区快速定位抽屉，也可在首页左滑唤出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open workspace quick-jump drawer, or swipe left on the home screen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース一覧ドロワーを開く（ホーム画面で左スワイプでも表示）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开工作区快速定位抽屉，也可在首页左滑唤出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟工作區快速定位抽屜，也可在首頁左滑喚出"
+          }
+        }
+      }
+    },
     "打开工具与任务看板": {
       "localizations": {
         "en": {
@@ -30271,6 +31503,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟工具與任務看板"
+          }
+        }
+      }
+    },
+    "打开左侧工作区快速定位抽屉，也可从屏幕左边缘右滑唤出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the left workspace quick-jump drawer, or swipe right from the left screen edge"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左側のワークスペースドロワーを開く（画面左端から右スワイプでも表示可能）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开左侧工作区快速定位抽屉，也可从屏幕左边缘右滑唤出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開左側工作區快速定位抽屜，也可從螢幕左邊緣右滑喚出"
           }
         }
       }
@@ -31140,6 +32400,34 @@
         }
       }
     },
+    "折叠全部工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse All Workspaces"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのワークスペースを折りたたむ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折叠全部工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摺疊全部工作區"
+          }
+        }
+      }
+    },
     "折叠工具执行过程": {
       "localizations": {
         "en": {
@@ -31675,6 +32963,90 @@
         }
       }
     },
+    "按住会话卡片或工作区标题待震动后上下拖动（即使已弹出快捷菜单也可直接拖走），即可自由排序且慢滑不误触；在首页右缘或空白处左滑可快速呼出工作区抽屉。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press and hold any conversation card or workspace header until you feel a haptic tap, then drag to reorder (even after the quick menu appears) without accidental triggers while slow-scrolling; swipe left from the right edge or blank space to open the workspace drawer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話カードやワークスペース見出しを長押しして振動後に上下へドラッグすると（メニュー表示後でもそのまま移動可能）、誤作動なく自由に並び替えられます。ホーム右端や余白から左スワイプでワークスペースドロワーを開けます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住会话卡片或工作区标题待震动后上下拖动（即使已弹出快捷菜单也可直接拖走），即可自由排序且慢滑不误触；在首页右缘或空白处左滑可快速呼出工作区抽屉。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住會話卡片或工作區標題待震動後上下拖動（即使已彈出捷徑選單也可直接拖走），即可自由排序且慢滑不誤觸；在首頁右緣或空白處左滑可快速呼出工作區抽屜。"
+          }
+        }
+      }
+    },
+    "按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press and hold any conversation card or workspace header until haptic feedback triggers to drag and reorder (even after the context menu opens); swipe right from the left screen edge to open the workspace drawer, while swiping right inside a card pins it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話カードやワークスペース見出しを長押しして触覚フィードバック後に上下へドラッグして並び替えられます（メニュー表示後でもそのまま移動可能）。画面左端から右スワイプでドロワーを開き、カード内側の右スワイプでピン留めします。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住會話卡片或工作區標題觸發原生震動後即可上下拖動排序（即使已彈出捷徑選單也可直接拖走）；從首頁左側邊緣向右滑拉出工作區抽屜，非邊緣右滑卡片則觸發置頂。"
+          }
+        }
+      }
+    },
+    "按住并上下拖动以调整同一文件夹内的会话顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold and drag vertically to reorder conversations within this folder"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "押したまま上下にドラッグしてフォルダ内の会話を並べ替えます"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住并上下拖动以调整同一文件夹内的会话顺序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住並上下拖曳以調整同一資料夾內的會話順序"
+          }
+        }
+      }
+    },
     "按住模型胶囊 0.2 秒后向上滑动，即可呼出全量模型转盘与思考强度选单，松手即刻选定。": {
       "localizations": {
         "en": {
@@ -31727,6 +33099,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "按住串流聽寫中，放開結束..."
+          }
+        }
+      }
+    },
+    "按工作区折叠分组": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group by Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース別に折りたたむ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按工作区折叠分组"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按工作區摺疊分組"
           }
         }
       }
@@ -31871,6 +33271,34 @@
         }
       }
     },
+    "排队": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queue"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キュー追加"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排队"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排隊"
+          }
+        }
+      }
+    },
     "排队消息发送失败，已恢复到输入框": {
       "extractionState": "manual",
       "localizations": {
@@ -32011,6 +33439,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "推論引擎與 API 來源"
+          }
+        }
+      }
+    },
+    "推理引擎与自有 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inference Engine & Custom API Key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推論エンジンと独自 API キー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推理引擎与自有 API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推論引擎與自有 API Key"
           }
         }
       }
@@ -34299,6 +35755,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "收合紀錄"
+          }
+        }
+      }
+    },
+    "收起较早会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Less"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "古い会話を折りたたむ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起较早会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起較早會話"
           }
         }
       }
@@ -36744,6 +38228,34 @@
         }
       }
     },
+    "智能自动（沙箱保护自动推进）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto (Sandboxed autonomous run)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート自動（サンドボックス保護で自動実行）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能自动（沙箱保护自动推进）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧自動（沙箱保護自動推進）"
+          }
+        }
+      }
+    },
     "智能辅助": {
       "extractionState": "manual",
       "localizations": {
@@ -36797,6 +38309,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "智慧重測端點"
+          }
+        }
+      }
+    },
+    "暂不可用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用不可"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不可用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫不可用"
           }
         }
       }
@@ -37665,6 +39205,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近心跳 %@ · 電腦端 %@"
+          }
+        }
+      }
+    },
+    "最近活动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent Activity"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近のアクティビティ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近活动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近活動"
           }
         }
       }
@@ -38539,6 +40107,34 @@
         }
       }
     },
+    "未达阈值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Below Limit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "しきい値未満"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未达阈值"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未達門檻"
+          }
+        }
+      }
+    },
     "未连接": {
       "localizations": {
         "en": {
@@ -39194,6 +40790,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "此網域未儲存"
+          }
+        }
+      }
+    },
+    "本对话 Agent 审核模式%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent Review Mode (This Chat)%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話の Agent 承認モード%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本对话 Agent 审核模式%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本對話 Agent 審核模式%@"
           }
         }
       }
@@ -40120,6 +41744,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "標題"
+          }
+        }
+      }
+    },
+    "标题与摘要显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title & Summary Display"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タイトルと概要の表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标题与摘要显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標題與摘要顯示"
           }
         }
       }
@@ -43883,6 +45535,34 @@
         }
       }
     },
+    "清单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リスト"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清单"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清單"
+          }
+        }
+      }
+    },
     "清空": {
       "localizations": {
         "en": {
@@ -43935,6 +45615,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "清空本機快取"
+          }
+        }
+      }
+    },
+    "清空草稿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Draft"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きをクリア"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空草稿"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空草稿"
           }
         }
       }
@@ -44613,6 +46321,34 @@
         }
       }
     },
+    "点击跳转定位 · 长按列表内标题或卡片可拖动排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to jump · Long-press folders or cards in list to drag & reorder"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで移動 · リスト内のフォルダやカードを長押しドラッグで並べ替え"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击跳转定位 · 长按列表内标题或卡片可拖动排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點擊跳轉定位 · 長按清單內標題或卡片可拖曳排序"
+          }
+        }
+      }
+    },
     "点击进入编辑，或编辑单个模板开启「加入长按快捷菜单」": {
       "localizations": {
         "en": {
@@ -44806,6 +46542,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "狀態翻譯"
+          }
+        }
+      }
+    },
+    "独立会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standalone Chats"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単独の会話"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独立会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "獨立會話"
           }
         }
       }
@@ -45338,6 +47102,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "電腦閘道"
+          }
+        }
+      }
+    },
+    "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write detailed instructions, type / for commands, or tap + to attach photos and files..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長文の指示を入力、/ でコマンド呼び出し、左上の + で画像やファイルを追加..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暢快輸入長指令、鍵入 / 呼叫命令或點左上 + 新增圖片檔案..."
           }
         }
       }
@@ -46018,6 +47810,34 @@
         }
       }
     },
+    "短按打开工具与任务看板，长按切换当前对话或全局审核模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap for tools & tasks board; long-press to switch review mode for this chat or globally"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップでツール＆タスクボードを開き、長押しでこの会話またはグローバルの承認モードを切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按打开工具与任务看板，长按切换当前对话或全局审核模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按開啟工具與任務看板，長按切換目前對話或全域審核模式"
+          }
+        }
+      }
+    },
     "短按打开满屏提示词模板库；长按上滑可极速将高频工程模板填入输入框。": {
       "localizations": {
         "en": {
@@ -46382,6 +48202,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "確定封存此對話嗎？\n封存後該對話將移入「已封存」，隨時可查看或還原。"
+          }
+        }
+      }
+    },
+    "确定清空当前编辑的草稿吗？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the current draft?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集中の下書きをクリアしますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定清空当前编辑的草稿吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定清空目前編輯的草稿嗎？"
           }
         }
       }
@@ -47251,6 +49099,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "科技感高頻雙音"
+          }
+        }
+      }
+    },
+    "移至文件夹顶部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Top of Folder"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダの先頭へ移動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移至文件夹顶部"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移至資料夾頂部"
           }
         }
       }
@@ -49379,6 +51255,34 @@
         }
       }
     },
+    "继续添加附件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add More Attachments"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添付ファイルをさらに追加"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续添加附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續新增附件"
+          }
+        }
+      }
+    },
     "缓存连续未命中": {
       "extractionState": "manual",
       "localizations": {
@@ -49941,6 +51845,34 @@
         }
       }
     },
+    "置顶工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin Workspace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースをピン留め"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "置顶工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "置頂工作區"
+          }
+        }
+      }
+    },
     "群聊的聊天记录": {
       "localizations": {
         "en": {
@@ -50446,6 +52378,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "自訂 API"
+          }
+        }
+      }
+    },
+    "自有 Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独自キー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自有 Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自有 Key"
           }
         }
       }
@@ -53519,6 +55479,34 @@
         }
       }
     },
+    "调整会话顺序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reorder conversation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話を並べ替える"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整会话顺序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整會話順序"
+          }
+        }
+      }
+    },
     "调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。": {
       "extractionState": "manual",
       "localizations": {
@@ -54190,6 +56178,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點展開主機切換面板，左右輕掃快速切換主機"
+          }
+        }
+      }
+    },
+    "轻点工作区标题即可折叠或展开对应项目的会话，点击标题右侧「+」直接在该工作区发起新对话；长按工作区标题还可置顶工作区或一键收起全部。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap a workspace header to collapse or expand its conversations, or tap + to start a new chat directly in that workspace. Long-press the header to pin workspaces or collapse all."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース見出しをタップして会話を折りたたみ／展開し、右側の「+」で直接新しい会話を開始できます。長押しでピン留めや一括折りたたみも可能です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点工作区标题即可折叠或展开对应项目的会话，点击标题右侧「+」直接在该工作区发起新对话；长按工作区标题还可置顶工作区或一键收起全部。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點工作區標題即可摺疊或展開對應專案的會話，點擊標題右側「+」直接在該工作區發起新對話；長按工作區標題還可置頂工作區或一鍵收起全部。"
           }
         }
       }
@@ -57483,6 +59499,34 @@
         }
       }
     },
+    "重置卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banked Reset"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リセットカード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置卡"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重設卡"
+          }
+        }
+      }
+    },
     "重置快捷指令配置失败": {
       "localizations": {
         "en": {
@@ -57679,6 +59723,90 @@
         }
       }
     },
+    "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock Screen cards show only generic status and step count without titles or summaries, and collapse quick approval buttons; long-press the Dynamic Island while using your phone to view full progress. Applies to this device only."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック画面カードにはステータスとステップ数のみを表示してタイトル・詳細と承認ボタンを非表示にします。使用中に Dynamic Island を長押しすると詳細を確認できます。この端末のみに適用されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定畫面卡片僅顯示通用狀態與步數並收合審批按鈕，隱藏對話標題與詳情；使用手機時長按頂部動態島仍可查看完整進展。僅在本機生效。"
+          }
+        }
+      }
+    },
+    "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both Lock Screen Live Activities and Dynamic Island show only generic status and step count without titles, commands, or summaries; pending approvals must be confirmed in the app. Applies to this device only."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック画面と Dynamic Island の両方でステータスとステップ数のみを表示し、タイトル・コマンド・概要を非表示にします。承認操作はアプリ内で確認します。この端末のみに適用されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定畫面即時動態與動態島均僅顯示通用狀態與步數，隱藏對話標題、指令與摘要，待審批操作需進入 App 確認。僅在本機生效。"
+          }
+        }
+      }
+    },
+    "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both Lock Screen Live Activities and Dynamic Island show conversation titles, commands, and progress (default). Applies to this device only and updates immediately."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック画面のライブアクティビティと Dynamic Island の両方に会話タイトル・コマンド・進行状況を表示します（デフォルト）。この端末のみに適用され、すぐに反映されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定畫面即時動態與動態島均顯示對話標題、指令與操作進度（預設）。僅在本機生效，切換後立即重新整理。"
+          }
+        }
+      }
+    },
     "锁屏审批失败": {
       "extractionState": "manual",
       "localizations": {
@@ -57704,6 +59832,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "鎖定螢幕審批失敗"
+          }
+        }
+      }
+    },
+    "锁屏隐藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide on Lock"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック時非表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁屏隐藏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定隱藏"
           }
         }
       }
@@ -57906,6 +60062,34 @@
         }
       }
     },
+    "长按任意会话卡片或工作区标题并上下拖动，即可在文件夹内或文件夹之间自由排序；在首页右缘或非卡片空白处左滑，可快速呼出工作区抽屉一键定位。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-press and drag any conversation card or workspace header to reorder freely; swipe left from the right edge or empty space on the home screen to open the workspace quick-jump drawer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話カードやワークスペース見出しを長押しして上下にドラッグすると自由に並べ替えできます。ホーム画面の右端や余白で左スワイプすると、ワークスペース一覧ドロワーから素早く移動できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按任意会话卡片或工作区标题并上下拖动，即可在文件夹内或文件夹之间自由排序；在首页右缘或非卡片空白处左滑，可快速呼出工作区抽屉一键定位。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按任意對話卡片或工作區標題並上下拖曳，即可在資料夾內或資料夾之間自由排序；在首頁右緣或非卡片空白處左滑，可快速呼出工作區抽屜一鍵定位。"
+          }
+        }
+      }
+    },
     "长按可快切 Agent 权限": {
       "extractionState": "manual",
       "localizations": {
@@ -57987,6 +60171,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "長按拖曳控點可精細選取局部文字"
+          }
+        }
+      }
+    },
+    "长按拖动排序与左滑工作区抽屉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-Press Drag Reorder & Workspace Drawer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押しドラッグ並べ替え＆ワークスペースドロワー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按拖动排序与左滑工作区抽屉"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按拖曳排序與左滑工作區抽屜"
+          }
+        }
+      }
+    },
+    "长按拖动排序与左缘工作区抽屉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-Press Drag Reorder & Left-Edge Workspace Drawer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押し並び替えと左端ワークスペースドロワー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按拖动排序与左缘工作区抽屉"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按拖動排序與左緣工作區抽屜"
           }
         }
       }
@@ -59807,6 +62047,34 @@
         }
       }
     },
+    "默认沙箱（安全命令自动执行）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Sandbox (Auto-run safe commands)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定サンドボックス（安全なコマンドを自動実行）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认沙箱（安全命令自动执行）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設沙箱（安全指令自動執行）"
+          }
+        }
+      }
+    },
     "默认等当前生成空闲后再切换，避免打断运行中的任务": {
       "localizations": {
         "en": {
@@ -60029,454 +62297,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "🚨 高危操作審批"
-          }
-        }
-      }
-    },
-    "重置卡": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置卡"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重設卡"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Banked Reset"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "リセットカード"
-          }
-        }
-      }
-    },
-    "可核销": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可核销"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可使用"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ready"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用可能"
-          }
-        }
-      }
-    },
-    "未达阈值": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未达阈值"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未達門檻"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Below Limit"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "しきい値未満"
-          }
-        }
-      }
-    },
-    "暂不可用": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂不可用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暫不可用"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unavailable"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用不可"
-          }
-        }
-      }
-    },
-    "已过期": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已过期"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已過期"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expired"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "期限切れ"
-          }
-        }
-      }
-    },
-    "%@ 过期": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 过期"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 到期"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exp %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ まで"
-          }
-        }
-      }
-    },
-    "Gemini Weekly": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gemini Weekly"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gemini 每週"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gemini Weekly"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gemini 週間"
-          }
-        }
-      }
-    },
-    "Claude Weekly": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Weekly"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude 每週"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Weekly"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude 週間"
-          }
-        }
-      }
-    },
-    "实时活动与灵动岛": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live Activities & Dynamic Island"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ライブアクティビティと Dynamic Island"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "实时活动与灵动岛"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "即時動態與動態島"
-          }
-        }
-      }
-    },
-    "标题与摘要显示": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Title & Summary Display"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "タイトルと概要の表示"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "标题与摘要显示"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "標題與摘要顯示"
-          }
-        }
-      }
-    },
-    "全部显示": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show All"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "すべて表示"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全部显示"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全部顯示"
-          }
-        }
-      }
-    },
-    "锁屏隐藏": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide on Lock"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ロック時非表示"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "锁屏隐藏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "鎖定隱藏"
-          }
-        }
-      }
-    },
-    "全部隐藏": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide All"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "すべて非表示"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全部隐藏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全部隱藏"
-          }
-        }
-      }
-    },
-    "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Both Lock Screen Live Activities and Dynamic Island show conversation titles, commands, and progress (default). Applies to this device only and updates immediately."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ロック画面のライブアクティビティと Dynamic Island の両方に会話タイトル・コマンド・進行状況を表示します（デフォルト）。この端末のみに適用され、すぐに反映されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "鎖定畫面即時動態與動態島均顯示對話標題、指令與操作進度（預設）。僅在本機生效，切換後立即重新整理。"
-          }
-        }
-      }
-    },
-    "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lock Screen cards show only generic status and step count without titles or summaries, and collapse quick approval buttons; long-press the Dynamic Island while using your phone to view full progress. Applies to this device only."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ロック画面カードにはステータスとステップ数のみを表示してタイトル・詳細と承認ボタンを非表示にします。使用中に Dynamic Island を長押しすると詳細を確認できます。この端末のみに適用されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "鎖定畫面卡片僅顯示通用狀態與步數並收合審批按鈕，隱藏對話標題與詳情；使用手機時長按頂部動態島仍可查看完整進展。僅在本機生效。"
-          }
-        }
-      }
-    },
-    "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Both Lock Screen Live Activities and Dynamic Island show only generic status and step count without titles, commands, or summaries; pending approvals must be confirmed in the app. Applies to this device only."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ロック画面と Dynamic Island の両方でステータスとステップ数のみを表示し、タイトル・コマンド・概要を非表示にします。承認操作はアプリ内で確認します。この端末のみに適用されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "鎖定畫面即時動態與動態島均僅顯示通用狀態與步數，隱藏對話標題、指令與摘要，待審批操作需進入 App 確認。僅在本機生效。"
           }
         }
       }

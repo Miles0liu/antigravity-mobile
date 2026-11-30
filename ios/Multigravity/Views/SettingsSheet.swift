@@ -402,6 +402,11 @@ public struct SettingsSheet: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 
+                    Toggle("按工作区折叠分组", isOn: $settings.groupConversationsByWorkspace)
+                        .onChange(of: settings.groupConversationsByWorkspace) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+
                     NavigationLink {
                         InterfaceDisplaySettingsView()
                     } label: {

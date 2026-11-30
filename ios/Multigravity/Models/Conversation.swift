@@ -152,8 +152,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let status: ConversationStatus
     public let stepCount: Int
     public let workspaceName: String
+    public private(set) var projectID: String?
+    public private(set) var workspaceURI: String?
     public let isScheduledTask: Bool
-    public let createdAt: Date?
+    public private(set) var createdAt: Date?
     public let lastModified: Date?
     public let isSubagent: Bool
     public let isUnread: Bool
@@ -183,6 +185,16 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         workspaceName == "Chat" || workspaceName.isEmpty || draftProject?.isPureChat == true
     }
 
+    static let manualChatFolderID = "chat"
+
+    var manualFolderID: String {
+        if let projectID, !projectID.isEmpty {
+            return projectID == "outside-of-project" ? Self.manualChatFolderID : "project:\(projectID)"
+        }
+        if let workspaceURI, !workspaceURI.isEmpty { return "folder:\(workspaceURI)" }
+        return isPureChat ? Self.manualChatFolderID : "name:\(workspaceName)"
+    }
+
     public var isWorking: Bool {
         status.isRunning || hasRunningTasks
     }
@@ -197,6 +209,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case status
         case stepCount
         case workspaceName
+        case projectID
+        case workspaceURI
         case isScheduledTask
         case createdAt
         case lastModified
@@ -228,6 +242,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.status = try container.decodeIfPresent(ConversationStatus.self, forKey: .status) ?? .unknown
         self.stepCount = try container.decodeIfPresent(Int.self, forKey: .stepCount) ?? 0
         self.workspaceName = try container.decodeIfPresent(String.self, forKey: .workspaceName) ?? "Chat"
+        self.projectID = try container.decodeIfPresent(String.self, forKey: .projectID)
+        self.workspaceURI = try container.decodeIfPresent(String.self, forKey: .workspaceURI)
         self.isScheduledTask = try container.decodeIfPresent(Bool.self, forKey: .isScheduledTask) ?? false
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified)
@@ -260,6 +276,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         try container.encode(status, forKey: .status)
         try container.encode(stepCount, forKey: .stepCount)
         try container.encode(workspaceName, forKey: .workspaceName)
+        try container.encodeIfPresent(projectID, forKey: .projectID)
+        try container.encodeIfPresent(workspaceURI, forKey: .workspaceURI)
         if isScheduledTask { try container.encode(isScheduledTask, forKey: .isScheduledTask) }
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastModified, forKey: .lastModified)
@@ -311,6 +329,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             status: self.status,
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
+            projectID: self.projectID,
+            workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
@@ -343,6 +363,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             status: self.status,
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
+            projectID: self.projectID,
+            workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
@@ -376,6 +398,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             status: self.status,
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
+            projectID: self.projectID,
+            workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
@@ -408,6 +432,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             status: self.status,
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
+            projectID: self.projectID,
+            workspaceURI: self.workspaceURI,
             isScheduledTask: self.isScheduledTask,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
@@ -502,6 +528,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             self.workspaceName = parts.last.map(String.init) ?? "Chat"
         }
         self.isScheduledTask = summary.isScheduledTask == true
+        self.projectID = summary.trajectoryMetadata?.projectId
+        self.workspaceURI = wsUri.isEmpty ? nil : wsUri
         
         let isoWithFrac = ISO8601DateFormatter()
         isoWithFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -571,6 +599,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         status: ConversationStatus = .idle,
         stepCount: Int = 0,
         workspaceName: String = "workspace",
+        projectID: String? = nil,
+        workspaceURI: String? = nil,
         isScheduledTask: Bool = false,
         createdAt: Date? = nil,
         lastModified: Date? = Date(),
@@ -599,6 +629,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.status = status
         self.stepCount = stepCount
         self.workspaceName = workspaceName
+        self.projectID = projectID ?? draftProject?.rawId
+        self.workspaceURI = workspaceURI ?? draftProject?.uri
         self.isScheduledTask = isScheduledTask
         self.createdAt = createdAt
         self.lastModified = lastModified
@@ -627,6 +659,27 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         createdAt ?? effectiveLastModified
     }
 
+    func withFallbackOrderingMetadata(from previous: ConversationItem?) -> ConversationItem {
+        guard let previous else { return self }
+        var updated = self
+        updated.createdAt = createdAt ?? previous.createdAt
+        updated.projectID = projectID ?? previous.projectID
+        updated.workspaceURI = workspaceURI ?? previous.workspaceURI
+        return updated
+    }
+
+    public var createdTimeDisplayString: String {
+        guard let createdAt, createdAt != .distantPast else { return "" }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(createdAt) {
+            return createdAt.formatted(date: .omitted, time: .shortened)
+        }
+        if calendar.isDate(createdAt, equalTo: Date(), toGranularity: .year) {
+            return createdAt.formatted(.dateTime.month(.defaultDigits).day(.defaultDigits))
+        }
+        return createdAt.formatted(.dateTime.year().month(.defaultDigits).day(.defaultDigits))
+    }
+
     public var effectiveLastModified: Date {
         var newest = lastModified ?? .distantPast
         if let touch = CacheManager.shared.getTouchDate(for: id), touch > newest {
@@ -646,6 +699,15 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         if diff < 3600 { return String(localized: "\(Int(diff / 60))分钟前") }
         if diff < 86400 { return String(localized: "\(Int(diff / 3600))小时前") }
         return String(localized: "\(Int(diff / 86400))天前")
+    }
+
+    public var normalizedBranchName: String? {
+        guard let raw = currentBranch?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              raw != "HEAD" else {
+            return nil
+        }
+        return raw
     }
 }
 

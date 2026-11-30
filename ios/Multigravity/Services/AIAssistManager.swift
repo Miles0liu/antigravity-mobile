@@ -296,6 +296,43 @@ public enum AppUILanguage: String, Equatable, Sendable {
     }
 }
 
+public struct TranslationLogSample: Codable, Sendable, Hashable {
+    public let source: String
+    public let translated: String?
+}
+
+public struct TranslationLogEntry: Codable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let timestamp: String
+    public let client: String
+    public let module: String
+    public let category: String
+    public let kind: String?
+    public let cascadeId: String?
+    public let targetLang: String?
+    public let engineMode: String?
+    public let provider: String?
+    public let model: String?
+    public let status: String
+    public let requested: Int
+    public let cacheHits: Int
+    public let translated: Int
+    public let durationMs: Int64
+    public let force: Bool?
+    public let error: String?
+    public let samples: [TranslationLogSample]?
+}
+
+public struct TranslationLogsResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let count: Int?
+    public let total: Int?
+    public let logPath: String?
+    public let byModule: [String: Int]?
+    public let byStatus: [String: Int]?
+    public let entries: [TranslationLogEntry]?
+}
+
 @Observable
 @MainActor
 public final class AIAssistManager {
@@ -315,6 +352,10 @@ public final class AIAssistManager {
     public private(set) var remoteModelsSlotKey: String = ""
     public private(set) var isFetchingRemoteModels: Bool = false
     public private(set) var remoteModelsError: String? = nil
+    public private(set) var translationLogs: [TranslationLogEntry] = []
+    public private(set) var translationLogsTotal: Int = 0
+    public private(set) var translationLogsByModule: [String: Int] = [:]
+    public private(set) var isLoadingTranslationLogs: Bool = false
     public private(set) var isLoading: Bool = false
     public private(set) var isTestingConnection: Bool = false
     public private(set) var syncError: String? = nil
@@ -815,6 +856,51 @@ public final class AIAssistManager {
             }
             stepDetailCacheOrder.removeFirst(dropCount)
         }
+    }
+
+    public func fetchTranslationLogs(
+        limit: Int = 80,
+        category: String = "",
+        module: String = "",
+        status: String = ""
+    ) async {
+        guard !AppSettings.shared.isDemoMode else { return }
+        var queryItems = ["limit=\(limit)"]
+        if !category.isEmpty, let enc = category.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("category=\(enc)")
+        }
+        if !module.isEmpty, let enc = module.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("module=\(enc)")
+        }
+        if !status.isEmpty, let enc = status.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("status=\(enc)")
+        }
+        let path = "gateway/ai-assist/logs?" + queryItems.joined(separator: "&")
+        guard let req = makeRequest(path: path, method: "GET", timeout: 10.0) else { return }
+        isLoadingTranslationLogs = true
+        defer { isLoadingTranslationLogs = false }
+        do {
+            let (data, resp) = try await NetworkTransport.shared.send(request: req)
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let decoded = try? JSONDecoder().decode(TranslationLogsResponse.self, from: data) {
+                translationLogs = decoded.entries ?? []
+                translationLogsTotal = decoded.total ?? translationLogs.count
+                translationLogsByModule = decoded.byModule ?? [:]
+            }
+        } catch {}
+    }
+
+    public func clearTranslationLogs() async {
+        guard !AppSettings.shared.isDemoMode else { return }
+        guard let req = makeRequest(path: "gateway/ai-assist/logs", method: "DELETE", timeout: 10.0) else { return }
+        do {
+            let (_, resp) = try await NetworkTransport.shared.send(request: req)
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                translationLogs = []
+                translationLogsTotal = 0
+                translationLogsByModule = [:]
+            }
+        } catch {}
     }
 
     public func cachedStepDetailTranslation(kind: String, text: String) -> String? {

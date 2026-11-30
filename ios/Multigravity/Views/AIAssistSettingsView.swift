@@ -4,6 +4,7 @@ import UIKit
 struct AIAssistSettingsView: View {
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
+    @State private var showTranslationLogsSheet: Bool = false
 
     private var devLang: DeviceTitleTargetLanguage { manager.deviceLanguage }
 
@@ -281,11 +282,42 @@ struct AIAssistSettingsView: View {
                     }
                 }
             }
+
+            // MARK: - 5. 翻译日志与触发模块诊断
+            Section {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showTranslationLogsSheet = true
+                } label: {
+                    HStack {
+                        Label(String(localized: "翻译日志与触发模块诊断"), systemImage: "doc.text.magnifyingglass")
+                            .foregroundColor(.primary)
+                        Spacer()
+                        if manager.translationLogsTotal > 0 {
+                            Text("\(manager.translationLogsTotal)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.secondary)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary.opacity(0.6))
+                    }
+                }
+                .disabled(settings.isDemoMode)
+            } footer: {
+                Text(String(localized: "查看每次翻译的来源端、触发模块、模型通道、耗时、缓存命中与原文译文样本（不含 API Key）。"))
+            }
         }
         .navigationTitle("智能辅助")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showTranslationLogsSheet) {
+            AIAssistTranslationLogsSheet()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .task {
             await manager.fetchStatus()
+            await manager.fetchTranslationLogs(limit: 40)
         }
     }
 
@@ -910,5 +942,213 @@ private struct AIAssistRemoteModelPickerSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct AIAssistTranslationLogsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var manager = AIAssistManager.shared
+    @State private var selectedModule: String = ""
+    @State private var onlyErrors: Bool = false
+
+    private var sortedModules: [(String, Int)] {
+        manager.translationLogsByModule.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            return lhs.key < rhs.key
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !sortedModules.isEmpty {
+                    Section(header: Text(String(localized: "按触发模块筛选"))) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                moduleChip(label: String(localized: "全部 (\(manager.translationLogsTotal))"), module: "")
+                                ForEach(sortedModules, id: \.0) { mod, cnt in
+                                    moduleChip(label: "\(mod) (\(cnt))", module: mod)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        Toggle(String(localized: "仅看失败记录"), isOn: $onlyErrors)
+                            .onChange(of: onlyErrors) { _, _ in
+                                reload()
+                            }
+                    }
+                }
+
+                Section(header: Text(String(localized: "最近记录 (\(manager.translationLogs.count))"))) {
+                    if manager.isLoadingTranslationLogs && manager.translationLogs.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                            Spacer()
+                        }
+                    } else if manager.translationLogs.isEmpty {
+                        Text(String(localized: "暂无翻译日志记录"))
+                            .foregroundColor(.secondary)
+                            .font(.footnote)
+                    } else {
+                        ForEach(manager.translationLogs) { entry in
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Text(entry.module)
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(.indigo)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.indigo.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+
+                                    Text(entry.client)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1.5)
+                                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 4))
+
+                                    if let kind = entry.kind, !kind.isEmpty {
+                                        Text(kind)
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Text(statusText(entry.status))
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(statusColor(entry.status))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(statusColor(entry.status).opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                                }
+
+                                let meta = [
+                                    entry.provider ?? entry.engineMode ?? "",
+                                    entry.model ?? "",
+                                    entry.targetLang ?? "",
+                                    "\(entry.durationMs)ms",
+                                    "\(entry.translated)/\(entry.requested)" + (entry.cacheHits > 0 ? " (cache \(entry.cacheHits))" : ""),
+                                    shortTime(entry.timestamp)
+                                ].filter { !$0.isEmpty }.joined(separator: " · ")
+
+                                Text(meta)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+
+                                if let err = entry.error, !err.isEmpty {
+                                    Text(err)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.red)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                if let samples = entry.samples, !samples.isEmpty {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        ForEach(Array(samples.enumerated()), id: \.offset) { _, s in
+                                            Group {
+                                                if let tr = s.translated, !tr.isEmpty {
+                                                    Text("\(s.source) → \(tr)")
+                                                } else {
+                                                    Text(s.source)
+                                                }
+                                            }
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.primary.opacity(0.85))
+                                            .lineLimit(3)
+                                        }
+                                    }
+                                    .padding(.top, 2)
+                                }
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(String(localized: "翻译日志"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "关闭")) { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        reload()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Button(role: .destructive) {
+                        Task {
+                            await manager.clearTranslationLogs()
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                }
+            }
+            .task {
+                reload()
+            }
+        }
+    }
+
+    private func moduleChip(label: String, module: String) -> some View {
+        Button {
+            selectedModule = module
+            reload()
+        } label: {
+            Text(label)
+                .font(.system(size: 11.5, weight: selectedModule == module ? .semibold : .regular, design: .monospaced))
+                .foregroundColor(selectedModule == module ? .indigo : .secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(selectedModule == module ? Color.indigo.opacity(0.15) : Color(uiColor: .tertiarySystemFill))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reload() {
+        Task {
+            await manager.fetchTranslationLogs(
+                limit: 80,
+                module: selectedModule,
+                status: onlyErrors ? "error" : ""
+            )
+        }
+    }
+
+    private func statusText(_ st: String) -> String {
+        switch st {
+        case "ok": return String(localized: "成功")
+        case "fallback_ok": return String(localized: "兜底成功")
+        case "cache_hit": return String(localized: "命中缓存")
+        case "skipped": return String(localized: "已跳过")
+        case "error": return String(localized: "失败")
+        default: return st
+        }
+    }
+
+    private func statusColor(_ st: String) -> Color {
+        switch st {
+        case "ok", "fallback_ok": return .green
+        case "cache_hit": return .blue
+        case "skipped": return .orange
+        case "error": return .red
+        default: return .secondary
+        }
+    }
+
+    private func shortTime(_ iso: String) -> String {
+        let fmt = ISO8601DateFormatter()
+        if let d = fmt.date(from: iso) {
+            let out = DateFormatter()
+            out.dateFormat = "HH:mm:ss"
+            return out.string(from: d)
+        }
+        return iso
     }
 }
