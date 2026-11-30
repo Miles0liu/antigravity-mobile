@@ -47,12 +47,21 @@ const (
 	eventsWriteTimeout = 5 * time.Second
 )
 
+// EventsAlert carries a verified task-lifecycle notification from notifier.Watcher to Web clients.
+type EventsAlert struct {
+	Kind      string `json:"kind"` // "done" | "action" | "error"
+	CascadeID string `json:"cascadeId,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Body      string `json:"body,omitempty"`
+}
+
 type eventsFrame struct {
-	Type      string `json:"type"`
-	Rev       uint64 `json:"rev"`
-	TS        int64  `json:"ts,omitempty"`        // server unix ms (beat/hello)
-	Desktop   string `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
-	Unchanged bool   `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Type      string       `json:"type"`
+	Rev       uint64       `json:"rev"`
+	TS        int64        `json:"ts,omitempty"`        // server unix ms (beat/hello/alert)
+	Desktop   string       `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
+	Unchanged bool         `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Alert     *EventsAlert `json:"alert,omitempty"`     // present when Type == "alert"
 }
 
 // desktopState reports whether the desktop language_server is reachable: "ok", "down" or "unknown"
@@ -68,7 +77,8 @@ func (p *Proxy) desktopState() string {
 }
 
 type eventSub struct {
-	wake chan struct{} // capacity 1: bursts of changes coalesce into one frame
+	wake   chan struct{}    // capacity 1: bursts of changes coalesce into one frame
+	alerts chan EventsAlert // verified task completion/approval/error alerts
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -98,7 +108,10 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 
 // subscribe registers a subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
-	s := &eventSub{wake: make(chan struct{}, 1)}
+	s := &eventSub{
+		wake:   make(chan struct{}, 1),
+		alerts: make(chan EventsAlert, 16),
+	}
 	h.mu.Lock()
 	if h.subs == nil {
 		h.subs = make(map[*eventSub]struct{})
@@ -165,6 +178,30 @@ func (h *eventsHub) requestCheck() {
 	case n <- struct{}{}:
 	default:
 	}
+}
+
+func (h *eventsHub) broadcastAlert(al EventsAlert) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		select {
+		case s.alerts <- al:
+		default:
+		}
+	}
+}
+
+// BroadcastAlertEvent fans a verified task alert out to all connected /gateway/events WebSocket clients.
+func (p *Proxy) BroadcastAlertEvent(kind, cascadeID, title, body string) {
+	if p == nil || kind == "" {
+		return
+	}
+	p.events.broadcastAlert(EventsAlert{
+		Kind:      kind,
+		CascadeID: cascadeID,
+		Title:     title,
+		Body:      body,
+	})
 }
 
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw
@@ -346,6 +383,11 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.wake:
 			if err := write(eventsFrame{Type: "changed", Rev: p.events.currentRev()}); err != nil {
+				return
+			}
+		case al := <-sub.alerts:
+			alCopy := al
+			if err := write(eventsFrame{Type: "alert", Rev: p.events.currentRev(), TS: time.Now().UnixMilli(), Alert: &alCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

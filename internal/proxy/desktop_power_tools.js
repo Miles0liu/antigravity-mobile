@@ -725,6 +725,8 @@
     totalTurns: 0,
     atTop: true,
     atBottom: true,
+    manualNavTurn: 0,
+    manualNavUntil: 0,
     ctxPopoverOpen: false,
     outlineOpen: false,
     outlineFilter: "",
@@ -860,9 +862,52 @@
     return null;
   }
 
+  function parseStepIndex(el) {
+    if (!el) return -1;
+    const raw = el.getAttribute("data-step-index");
+    if (raw === null || raw === "") return -1;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : -1;
+  }
+
+  function resolveElementStepIndex(el) {
+    const direct = parseStepIndex(el);
+    if (direct >= 0) return direct;
+    if (!el) return -1;
+    const anc = el.closest ? el.closest("[data-step-index]") : null;
+    const ancIdx = parseStepIndex(anc);
+    if (ancIdx >= 0) return ancIdx;
+    const desc = el.querySelector ? el.querySelector("[data-step-index]") : null;
+    return parseStepIndex(desc);
+  }
+
   function getDomUserMessages(host) {
     const h = host || findChatOverlayHost() || document;
-    return Array.from(h.querySelectorAll('[data-testid="user-message"]'));
+    const all = h.querySelectorAll('[data-testid="user-message"]');
+    const out = [];
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      // Skip inner [data-bubble-side="user"] bubble nested inside an outer [data-testid="user-message"] wrapper
+      if (el.parentElement && el.parentElement.closest('[data-testid="user-message"]')) continue;
+      out.push(el);
+    }
+    return out;
+  }
+
+  function mapStepToTurn(stepIdx, outline) {
+    let best = outline[0].turnIndex || 1;
+    for (let i = 0; i < outline.length; i++) {
+      const s = outline[i].startStepIndex;
+      const e = outline[i].endStepIndex;
+      const tIdx = outline[i].turnIndex || (i + 1);
+      if (s != null && stepIdx >= s) {
+        best = tIdx;
+        if (e != null && stepIdx <= e) {
+          return tIdx;
+        }
+      }
+    }
+    return best;
   }
 
   function updateVisibleTurnFromDOM() {
@@ -875,45 +920,75 @@
     sessionState.totalTurns = total;
 
     if (vp) {
-      sessionState.atTop = vp.scrollTop <= 24;
-      sessionState.atBottom = (vp.scrollHeight - vp.scrollTop - vp.clientHeight) <= 48;
+      sessionState.atTop = vp.scrollTop <= 20;
+      sessionState.atBottom = (vp.scrollHeight - vp.scrollTop - vp.clientHeight) <= 36;
     }
 
     if (!total) {
       sessionState.currentTurnIdx = 0;
       return;
     }
-    if (!domMsgs.length) {
+
+    // Hold explicit user turn-jump target briefly while smooth scroll settles
+    if (sessionState.manualNavTurn > 0 && Date.now() < sessionState.manualNavUntil) {
+      sessionState.currentTurnIdx = Math.max(1, Math.min(total, sessionState.manualNavTurn));
+      return;
+    }
+
+    // When scrolled to the very bottom of the conversation, the user is viewing the latest turn
+    if (sessionState.atBottom) {
       sessionState.currentTurnIdx = total;
       return;
     }
 
     const vpRect = vp ? vp.getBoundingClientRect() : host.getBoundingClientRect();
-    const probeY = vpRect.top + Math.min(180, vpRect.height * 0.32);
-    let chosenEl = domMsgs[0];
+    const probeY = vpRect.top + Math.min(260, vpRect.height * 0.36);
+
+    // Prefer exact step-index mapping across ALL rendered step elements (user messages, tool groups, agent replies)
+    if (outline.length > 0) {
+      const stepEls = host.querySelectorAll("[data-step-index]");
+      let bestStep = -1;
+      let firstVisibleStep = -1;
+      for (let i = 0; i < stepEls.length; i++) {
+        const el = stepEls[i];
+        const sIdx = parseStepIndex(el);
+        if (sIdx < 0) continue;
+        const r = el.getBoundingClientRect();
+        if (r.height === 0 && r.width === 0) continue;
+        if (r.bottom >= vpRect.top && firstVisibleStep < 0) {
+          firstVisibleStep = sIdx;
+        }
+        if (r.top <= probeY && r.bottom >= vpRect.top - 2000) {
+          if (sIdx >= bestStep) bestStep = sIdx;
+        }
+      }
+      const chosenStep = bestStep >= 0 ? bestStep : firstVisibleStep;
+      if (chosenStep >= 0) {
+        sessionState.currentTurnIdx = mapStepToTurn(chosenStep, outline);
+        return;
+      }
+    }
+
+    if (!domMsgs.length) {
+      sessionState.currentTurnIdx = total;
+      return;
+    }
+
+    let chosenIdx = 0;
     for (let i = 0; i < domMsgs.length; i++) {
       const r = domMsgs[i].getBoundingClientRect();
       if (r.top <= probeY) {
-        chosenEl = domMsgs[i];
+        chosenIdx = i;
       } else {
         break;
       }
     }
-
-    const stepAttr = Number(chosenEl.getAttribute("data-step-index"));
-    if (outline.length > 0 && Number.isFinite(stepAttr) && stepAttr >= 0) {
-      let best = outline[0].turnIndex || 1;
-      for (let i = 0; i < outline.length; i++) {
-        const st = outline[i].startStepIndex;
-        if (st != null && st <= stepAttr) {
-          best = outline[i].turnIndex || (i + 1);
-        }
-      }
-      sessionState.currentTurnIdx = best;
+    const chosenStep = resolveElementStepIndex(domMsgs[chosenIdx]);
+    if (outline.length > 0 && chosenStep >= 0) {
+      sessionState.currentTurnIdx = mapStepToTurn(chosenStep, outline);
     } else {
-      const domIdx = domMsgs.indexOf(chosenEl);
       const offset = Math.max(0, total - domMsgs.length);
-      sessionState.currentTurnIdx = offset + domIdx + 1;
+      sessionState.currentTurnIdx = offset + chosenIdx + 1;
     }
   }
 
@@ -922,8 +997,15 @@
     if (!host) return;
     const vp = findChatScrollViewport(host);
     const outline = sessionState.turnOutline;
-    const targetOutline = outline.find((t) => t.turnIndex === turnNumber) || outline[turnNumber - 1];
+    const clampedTurn = Math.max(1, Math.min(sessionState.totalTurns || turnNumber, turnNumber));
+    sessionState.manualNavTurn = clampedTurn;
+    sessionState.manualNavUntil = Date.now() + 750;
+    sessionState.currentTurnIdx = clampedTurn;
+    renderTitlebarTurnNav();
+
+    const targetOutline = outline.find((t) => t.turnIndex === clampedTurn) || outline[clampedTurn - 1];
     const targetStep = targetOutline && targetOutline.startStepIndex != null ? targetOutline.startStepIndex : null;
+    const targetEndStep = targetOutline && targetOutline.endStepIndex != null ? targetOutline.endStepIndex : targetStep;
 
     const tryFindTargetEl = () => {
       const domMsgs = getDomUserMessages(host);
@@ -931,26 +1013,38 @@
         const exact = host.querySelector(`[data-testid="user-message"][data-step-index="${targetStep}"]`);
         if (exact) return exact;
         for (let i = 0; i < domMsgs.length; i++) {
-          const s = Number(domMsgs[i].getAttribute("data-step-index"));
-          if (Number.isFinite(s) && Math.abs(s - targetStep) <= 2) return domMsgs[i];
+          const s = resolveElementStepIndex(domMsgs[i]);
+          if (s >= 0 && Math.abs(s - targetStep) <= 2) return domMsgs[i];
+        }
+        const exactAny = host.querySelector(`[data-step-index="${targetStep}"]`);
+        if (exactAny) return exactAny;
+        if (targetEndStep != null) {
+          const allSteps = host.querySelectorAll("[data-step-index]");
+          for (let i = 0; i < allSteps.length; i++) {
+            const s = parseStepIndex(allSteps[i]);
+            if (s >= targetStep && s <= targetEndStep) return allSteps[i];
+          }
         }
       }
-      if (!outline.length && domMsgs[turnNumber - 1]) return domMsgs[turnNumber - 1];
+      if (!outline.length && domMsgs[clampedTurn - 1]) return domMsgs[clampedTurn - 1];
+      if (domMsgs.length === sessionState.totalTurns && domMsgs[clampedTurn - 1]) return domMsgs[clampedTurn - 1];
       return null;
     };
 
     let el = tryFindTargetEl();
     if (!el && vp) {
-      for (let attempt = 0; attempt < 10 && !el; attempt++) {
-        vp.scrollTo({ top: 0, behavior: "instant" });
+      for (let attempt = 0; attempt < 14 && !el; attempt++) {
+        vp.scrollTop = 0;
+        vp.dispatchEvent(new Event("scroll"));
         const loadBtn = host.querySelector('[data-testid="load-more-status-pill"] button');
         if (loadBtn) loadBtn.click();
-        await new Promise((r) => setTimeout(r, 180));
+        await new Promise((r) => setTimeout(r, 200));
         el = tryFindTargetEl();
       }
     }
 
     if (el) {
+      sessionState.manualNavUntil = Date.now() + 750;
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.style.transition = "outline-color 260ms ease, box-shadow 260ms ease";
       el.style.boxShadow = "0 0 0 1.5px var(--primary, #007acc)";
@@ -959,16 +1053,20 @@
         updateVisibleTurnFromDOM();
         renderTitlebarTurnNav();
         if (sessionState.outlineOpen) renderOutlinePopover();
-      }, 320);
+      }, 420);
     }
   }
 
   function jumpToTop() {
+    sessionState.manualNavTurn = 1;
+    sessionState.manualNavUntil = Date.now() + 650;
     const vp = findChatScrollViewport();
     if (vp) vp.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function jumpToBottom() {
+    sessionState.manualNavTurn = sessionState.totalTurns || 1;
+    sessionState.manualNavUntil = Date.now() + 650;
     const vp = findChatScrollViewport();
     if (vp) vp.scrollTo({ top: vp.scrollHeight, behavior: "smooth" });
   }
@@ -982,6 +1080,13 @@
     const vp = findChatScrollViewport();
     if (vp && vp !== boundViewport) {
       boundViewport = vp;
+      const clearManualNav = () => {
+        sessionState.manualNavTurn = 0;
+        sessionState.manualNavUntil = 0;
+      };
+      vp.addEventListener("wheel", clearManualNav, { passive: true });
+      vp.addEventListener("touchmove", clearManualNav, { passive: true });
+      vp.addEventListener("pointerdown", clearManualNav, { passive: true });
       vp.addEventListener("scroll", () => {
         if (vpScrollRaf) return;
         vpScrollRaf = true;
@@ -2104,60 +2209,23 @@
   }
 
   // ---- Real-Time Events WebSocket (/gateway/events) ----
+  // Authoritative task alerts ("done" | "action" | "error") are emitted by the Go server's
+  // notifier.Watcher (which tracks background tasks, subagents, transitional messages, and dedup)
+  // rather than naive client-side status diffing.
 
   let eventsWs = null;
-  let eventsDiffTimer = null;
+  let metaRefreshTimer = null;
 
-  async function pollSummariesAndDiff() {
-    try {
-      const res = await fetch("/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
-        body: "{}"
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const sums = (data && data.trajectorySummaries) || {};
-      const nextMap = new Map();
-
-      for (const [cid, s] of Object.entries(sums)) {
-        if (!s || s.isSubagent || s.parentConversationId || (s.nestingDepth && s.nestingDepth > 0)) continue;
-        const ann = s.annotations || {};
-        if (ann.archived) continue;
-        const title = (ann.title || s.summary || cid.slice(0, 8)).trim();
-        const st = String(s.status || "");
-        const needsInput = !!s.needsInput;
-        const hasError = !!s.hasError || st === "CASCADE_RUN_STATUS_ERROR";
-        const isRunning = st === "CASCADE_RUN_STATUS_RUNNING" || !!s.hasRunningSubagents || !!s.notFullyIdle;
-
-        nextMap.set(cid, { isRunning, needsInput, hasError, title });
-
-        if (prevSummariesMap && prevSummariesMap.has(cid)) {
-          const prev = prevSummariesMap.get(cid);
-          if (!prev.needsInput && needsInput) {
-            dispatchConversationNotification("action", title, cid, false);
-          } else if (!prev.hasError && hasError) {
-            dispatchConversationNotification("error", title, cid, false);
-          } else if (prev.isRunning && !isRunning && !hasError) {
-            dispatchConversationNotification("done", title, cid, false);
-          }
-        }
-      }
-      prevSummariesMap = nextMap;
-
-      if (getActiveCascadeId()) {
-        fetchActiveSessionMeta(false);
-      }
-    } catch (_) {}
+  function scheduleActiveMetaRefresh() {
+    if (metaRefreshTimer || !getActiveCascadeId()) return;
+    metaRefreshTimer = setTimeout(() => {
+      metaRefreshTimer = null;
+      if (getActiveCascadeId()) fetchActiveSessionMeta(false);
+    }, 600);
   }
 
-  function scheduleEventsDiff() {
-    if (eventsDiffTimer) return;
-    eventsDiffTimer = setTimeout(() => {
-      eventsDiffTimer = null;
-      pollSummariesAndDiff();
-    }, 650);
+  function stripPushEmojiPrefix(s) {
+    return String(s || "").replace(/^[^\w\u4e00-\u9fff\u3040-\u30ff\[【(（]+/u, "").trim();
   }
 
   function connectEventsSocket() {
@@ -2169,8 +2237,12 @@
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
-          if (msg && (msg.type === "hello" || msg.type === "changed")) {
-            scheduleEventsDiff();
+          if (!msg) return;
+          if (msg.type === "alert" && msg.alert && msg.alert.kind) {
+            const body = stripPushEmojiPrefix(msg.alert.body || msg.alert.title || "");
+            dispatchConversationNotification(msg.alert.kind, body, msg.alert.cascadeId || "", false);
+          } else if (msg.type === "hello" || msg.type === "changed") {
+            scheduleActiveMetaRefresh();
           }
         } catch (_) {}
       };
@@ -2258,7 +2330,6 @@
     mountInNativeNotificationsSettings();
     lastPath = location.pathname;
     fetchActiveSessionMeta(true);
-    pollSummariesAndDiff();
     connectEventsSocket();
 
     window.addEventListener("mgy-ai-prefs-updated", () => {

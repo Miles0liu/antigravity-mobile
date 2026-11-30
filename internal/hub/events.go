@@ -21,16 +21,25 @@ const (
 	hubEventsWriteTimeout  = 5 * time.Second
 )
 
+type hubAlertPayload struct {
+	Kind      string `json:"kind"`
+	CascadeID string `json:"cascadeId,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Body      string `json:"body,omitempty"`
+}
+
 type hubEventsFrame struct {
-	Type      string `json:"type"`
-	Rev       uint64 `json:"rev"`
-	TS        int64  `json:"ts,omitempty"`
-	Desktop   string `json:"desktop,omitempty"`
-	Unchanged bool   `json:"unchanged,omitempty"`
+	Type      string           `json:"type"`
+	Rev       uint64           `json:"rev"`
+	TS        int64            `json:"ts,omitempty"`
+	Desktop   string           `json:"desktop,omitempty"`
+	Unchanged bool             `json:"unchanged,omitempty"`
+	Alert     *hubAlertPayload `json:"alert,omitempty"`
 }
 
 type hubEventSub struct {
-	wake chan struct{}
+	wake   chan struct{}
+	alerts chan hubAlertPayload
 }
 
 // hubEventsBroadcaster fans out unified cluster revision updates to Hub /gateway/events clients.
@@ -61,7 +70,10 @@ func (b *hubEventsBroadcaster) bump() uint64 {
 }
 
 func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
-	s := &hubEventSub{wake: make(chan struct{}, 1)}
+	s := &hubEventSub{
+		wake:   make(chan struct{}, 1),
+		alerts: make(chan hubAlertPayload, 16),
+	}
 	b.mu.Lock()
 	if b.subs == nil {
 		b.subs = make(map[*hubEventSub]struct{})
@@ -73,6 +85,22 @@ func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
 		delete(b.subs, s)
 		b.mu.Unlock()
 	}
+}
+
+// BroadcastAlertEvent fans a verified task alert out to all connected Hub /gateway/events WebSocket clients.
+func (h *Hub) BroadcastAlertEvent(kind, cascadeID, title, body string) {
+	if h == nil || kind == "" {
+		return
+	}
+	al := hubAlertPayload{Kind: kind, CascadeID: cascadeID, Title: title, Body: body}
+	h.events.mu.Lock()
+	for s := range h.events.subs {
+		select {
+		case s.alerts <- al:
+		default:
+		}
+	}
+	h.events.mu.Unlock()
 }
 
 // BumpEvents increments the Hub's unified conversation-list revision and notifies all connected clients.
@@ -166,6 +194,11 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.wake:
 			if err := writeFrame(hubEventsFrame{Type: "changed", Rev: h.events.currentRev()}); err != nil {
+				return
+			}
+		case al := <-sub.alerts:
+			alCopy := al
+			if err := writeFrame(hubEventsFrame{Type: "alert", Rev: h.events.currentRev(), TS: time.Now().UnixMilli(), Alert: &alCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

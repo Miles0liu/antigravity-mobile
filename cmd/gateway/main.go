@@ -705,6 +705,14 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	var pushSummary string
+	if !hubCfg.Headless {
+		notif.SetWebAlertSink(func(kind, cascadeID, title, body string) {
+			p.BroadcastAlertEvent(kind, cascadeID, title, body)
+			if hubMgr != nil {
+				hubMgr.BroadcastAlertEvent(kind, cascadeID, title, body)
+			}
+		})
+	}
 	if !hubCfg.Headless && (notif.IsEnabled() || notif.CanActivateDynamically()) {
 		ensureWatcherStarted()
 
