@@ -21,6 +21,10 @@
     tFocusSub: "Translates real-time agent activity status text.",
     tDetail: "Lazy Thinking & Tool Summary translation",
     tDetailSub: "Translates thinking blocks only when expanded and tool group headers. Tool output results are NEVER auto-translated.",
+    tChapter: "Outline chapter title translation",
+    tChapterSub: "Generates and translates section chapter titles in the Conversation Outline drawer.",
+    tNextPrompt: "Next-prompt suggestion chips",
+    tNextPromptSub: "Shows AI-predicted follow-up prompt chips above the input box after a turn completes.",
     tLang: "Target translation language",
     secEngine: "Inference Engine (DeepSeek / OpenAI / Gemini / Claude)",
     provider: "Provider",
@@ -63,6 +67,10 @@
     tFocusSub: "エージェントの現在の作業ステータスを自動翻訳します。",
     tDetail: "思考・ツール見出しの展開時翻訳",
     tDetailSub: "思考ブロックは展開時のみ翻訳。ツール実行結果は自動翻訳しません。",
+    tChapter: "アウトライン章タイトル自動翻訳",
+    tChapterSub: "会話アウトラインドロワーのセクション見出しを自動生成・翻訳します。",
+    tNextPrompt: "次のプロンプト提案チップ",
+    tNextPromptSub: "応答完了後に入力欄の上に次の質問・指示候補を表示します。",
     tLang: "翻訳先言語",
     secEngine: "推論エンジン (DeepSeek / OpenAI / Gemini / Claude)",
     provider: "プロバイダー",
@@ -105,6 +113,10 @@
     tFocusSub: "即時翻譯智慧體目前正在執行的英文狀態文案。",
     tDetail: "思考過程與工具群組標題懶翻譯",
     tDetailSub: "思考過程僅在手動展開時按需翻譯；工具執行結果永不自動翻譯。",
+    tChapter: "大綱章節標題自動翻譯",
+    tChapterSub: "在右側對話大綱抽屜中自動產生並翻譯階段章節標題。",
+    tNextPrompt: "下一步提示詞建議氣泡",
+    tNextPromptSub: "每輪對話完成後在輸入框上方顯示快捷後續指令建議。",
     tLang: "目標翻譯語言",
     secEngine: "推理引擎 (DeepSeek / OpenAI / Gemini / Claude)",
     provider: "供應商",
@@ -147,6 +159,10 @@
     tFocusSub: "实时翻译智能体当前正在运行的英文状态文案。",
     tDetail: "思考过程与工具组标题懒翻译",
     tDetailSub: "思考过程仅在展开时按需翻译；工具执行结果永不自动翻译。",
+    tChapter: "对话大纲章节标题翻译",
+    tChapterSub: "在右侧「第 X/Y 轮」大纲抽屉中自动生成并翻译阶段章节标题。",
+    tNextPrompt: "下一步提示词建议气泡",
+    tNextPromptSub: "每轮对话完成后在输入框上方挂载快捷追问与后续指令建议。",
     tLang: "目标翻译语言",
     secEngine: "推理引擎 (DeepSeek / OpenAI / Gemini / Claude)",
     provider: "供应商",
@@ -186,6 +202,8 @@
       stepPlanTranslateEnabled: true,
       focusTranslateEnabled: true,
       stepDetailTranslateEnabled: false,
+      chapterTitleTranslateEnabled: true,
+      nextPromptEnabled: true,
       engineMode: "",
       customBaseUrl: "",
       customModel: ""
@@ -922,7 +940,7 @@
   };
 
   function shortEngineTag() {
-    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled);
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.nextPromptEnabled);
     if (!anyOn) return QL.engineOff;
     if (!state.usingCustomEngine) return QL.engineBuiltin;
     const base = String(state.prefs.customBaseUrl || "").toLowerCase();
@@ -942,7 +960,7 @@
     const btn = document.getElementById("mgy-desktop-ai-btn");
     const tag = document.getElementById("mgy-desktop-ai-tag");
     if (!dot || !btn) return;
-    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled);
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.nextPromptEnabled);
     dot.style.background = !anyOn ? "#64748b" : (state.usingCustomEngine ? "#22c55e" : "#38bdf8");
     if (tag) tag.textContent = shortEngineTag();
     btn.title = L.modalTitle + (state.modelName ? (" (" + state.modelName + ")") : "");
@@ -1145,6 +1163,7 @@
       renderQuotaCard();
     }
   }
+  window.__mgyRefreshSidebarQuota = () => fetchQuotaSummary(true);
 
   function mountFooterButton() {
     if (document.getElementById("mgy-desktop-sidebar-extras")) return true;
@@ -1418,7 +1437,9 @@
       ["titleTranslateEnabled", L.tTitle, L.tTitleSub],
       ["stepPlanTranslateEnabled", L.tStepPlan, L.tStepPlanSub],
       ["focusTranslateEnabled", L.tFocus, L.tFocusSub],
-      ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub]
+      ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub],
+      ["chapterTitleTranslateEnabled", L.tChapter, L.tChapterSub],
+      ["nextPromptEnabled", L.tNextPrompt, L.tNextPromptSub]
     ];
 
     toggleDefs.forEach(([key, title, subText]) => {
@@ -1772,6 +1793,7 @@
     updateFooterButtonDot();
     const sub = document.getElementById("mgy-ai-active-engine-sub");
     if (sub) sub.textContent = (state.modelName || "Antigravity Built-in") + " · " + effectiveTargetLang();
+    try { window.dispatchEvent(new CustomEvent("mgy-ai-prefs-updated", { detail: state.prefs })); } catch (_) {}
   }
 
   function renderLogsTab(body) {

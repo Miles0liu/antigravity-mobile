@@ -1195,7 +1195,8 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 ` + desktopTextInterceptorJS(lang) + "\n" + desktopLangSwitcherJS(lang, pref) + `
     </script>
     <script>` + desktopThemePresetFixJS + desktopRPCMuxJS + `</script>
-    <script>` + desktopAIAssistScript(lang) + `</script>`
+    <script>` + desktopAIAssistScript(lang) + `</script>
+    <script>` + desktopPowerToolsScript(lang) + `</script>`
 	if reDesktopFavicon.MatchString(htmlStr) {
 		htmlStr = reDesktopFavicon.ReplaceAllLiteralString(htmlStr, multigravityIconsMeta)
 	} else {
