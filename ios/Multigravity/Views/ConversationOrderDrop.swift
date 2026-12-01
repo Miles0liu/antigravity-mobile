@@ -43,12 +43,13 @@ final class ConversationOrderDragState {
 }
 
 enum MultigravityReorderUTType {
-    static let item = UTType(exportedAs: "app.multigravity.reorder-item", conformingTo: .data)
+    static let dragTypes: [UTType] = [.utf8PlainText]
 
-    static func makeInProcessProvider() -> NSItemProvider {
+    static func makeInProcessProvider(id: String) -> NSItemProvider {
         let provider = NSItemProvider()
-        provider.registerDataRepresentation(for: item, visibility: .ownProcess) { completion in
-            completion(Data(), nil)
+        let payload = Data(id.utf8)
+        provider.registerDataRepresentation(for: .utf8PlainText, visibility: .ownProcess) { completion in
+            completion(payload, nil)
             return nil
         }
         return provider
@@ -112,10 +113,10 @@ struct ConversationOrderDrop<Card: View>: View {
                         epoch: GatewayRuntimeState.shared.epoch
                     )
                 )
-                return MultigravityReorderUTType.makeInProcessProvider()
+                return MultigravityReorderUTType.makeInProcessProvider(id: item.id)
             }
             .onDrop(
-                of: [MultigravityReorderUTType.item],
+                of: MultigravityReorderUTType.dragTypes,
                 delegate: ReorderRowDropDelegate(
                     isAllowed: {
                         guard let source = dragState.activeConversationSource,
@@ -201,10 +202,10 @@ struct WorkspaceFolderOrderDrop<Header: View>: View {
                 }
                 .onDrag {
                     dragState.activeSubject = .folder(folderSource)
-                    return MultigravityReorderUTType.makeInProcessProvider()
+                    return MultigravityReorderUTType.makeInProcessProvider(id: folderSource.id)
                 }
                 .onDrop(
-                    of: [MultigravityReorderUTType.item],
+                    of: MultigravityReorderUTType.dragTypes,
                     delegate: ReorderRowDropDelegate(
                         isAllowed: {
                             guard let dragged = dragState.activeFolderSource,

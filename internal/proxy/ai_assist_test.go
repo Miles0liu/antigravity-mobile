@@ -1455,3 +1455,75 @@ func TestAIAssistCustomAPIKey_SecurityIsolationSSRFRedirectsAndProtocols(t *test
 	}
 	_ = serverBHits
 }
+
+func TestAIAssist_DecoupledTranslationAndNextPromptEngines(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	translateHits := 0
+	mtServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		translateHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"翻译引擎输出"}}]}`))
+	}))
+	defer mtServer.Close()
+
+	npHits := 0
+	npServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		npHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"提示词引擎输出"}}]}`))
+	}))
+	defer npServer.Close()
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	builtinHits := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		builtinHits++
+		return "内置模型建议输出", nil
+	}
+
+	// 1. Translation = custom OpenAI (hy-mt2-1.8b), NextPrompt = explicit "builtin"
+	modeOpenAI := "openai"
+	mtURL := mtServer.URL
+	mtModel := "hy-mt2-1.8b"
+	mtKey := "sk-mt-1234567890abcdef"
+	npBuiltin := "builtin"
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:           &modeOpenAI,
+		CustomBaseURL:        &mtURL,
+		CustomModel:          &mtModel,
+		CustomAPIKey:         &mtKey,
+		NextPromptEngineMode: &npBuiltin,
+	}); err != nil {
+		t.Fatalf("update prefs: %v", err)
+	}
+
+	trOut, trModel, err := p.CallLSModelResponse(context.Background(), "Translate this", nil)
+	if err != nil || trOut != "翻译引擎输出" || trModel.ID != "hy-mt2-1.8b" || translateHits != 1 || builtinHits != 0 {
+		t.Fatalf("unexpected translation routing: out=%q model=%+v err=%v trHits=%d builtinHits=%d", trOut, trModel, err, translateHits, builtinHits)
+	}
+
+	npOut, npModel, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt")
+	if err != nil || npOut != "内置模型建议输出" || strings.HasPrefix(npModel.Enum, "CUSTOM_API") || builtinHits != 1 || translateHits != 1 {
+		t.Fatalf("unexpected builtin next-prompt routing: out=%q model=%+v err=%v trHits=%d builtinHits=%d", npOut, npModel, err, translateHits, builtinHits)
+	}
+
+	// 2. NextPrompt = dedicated custom OpenAI endpoint
+	npURL := npServer.URL
+	npModelID := "deepseek-chat"
+	npKey := "sk-np-abcdef1234567890"
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		NextPromptEngineMode:    &modeOpenAI,
+		NextPromptCustomBaseURL: &npURL,
+		NextPromptCustomModel:   &npModelID,
+		NextPromptCustomAPIKey:  &npKey,
+	}); err != nil {
+		t.Fatalf("update next-prompt custom prefs: %v", err)
+	}
+
+	npOut2, npModel2, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt 2")
+	if err != nil || npOut2 != "提示词引擎输出" || npModel2.ID != "deepseek-chat" || npHits != 1 {
+		t.Fatalf("unexpected custom next-prompt routing: out=%q model=%+v err=%v npHits=%d", npOut2, npModel2, err, npHits)
+	}
+}

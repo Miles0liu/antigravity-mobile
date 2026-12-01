@@ -81,6 +81,46 @@ public final class ConversationListViewModel {
         }
     }
 
+    public enum StatusQuickFilter: String, CaseIterable, Equatable, Hashable, Sendable {
+        case all
+        case running
+        case needsAction
+        case completed
+        case draft
+
+        public var title: String {
+            switch self {
+            case .all:
+                return String(localized: "全部")
+            case .running:
+                return String(localized: "运行中")
+            case .needsAction:
+                return String(localized: "待处理")
+            case .completed:
+                return String(localized: "已完成")
+            case .draft:
+                return String(localized: "草稿")
+            }
+        }
+
+        public func matches(_ item: ConversationItem, hasLocalDraft: Bool) -> Bool {
+            switch self {
+            case .all:
+                return true
+            case .running:
+                return item.isWorking
+            case .needsAction:
+                return item.status.needsAction || item.status.isError
+            case .draft:
+                return item.isDraft || hasLocalDraft
+            case .completed:
+                return !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError
+            }
+        }
+    }
+
+    public var selectedStatusFilter: StatusQuickFilter = .all
+
     public var conversations: [ConversationItem] = []
     public var searchQuery: String = "" {
         didSet {
@@ -502,19 +542,22 @@ public final class ConversationListViewModel {
 
     var canReorderConversations: Bool {
         settings.conversationListOrder == .creationTime &&
+            selectedStatusFilter == .all &&
             (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
             selectedWorkspaceFilter != .archived && selectedWorkspaceFilter != .starred &&
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var canDragReorderConversations: Bool {
-        (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
+        selectedStatusFilter == .all &&
+            (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
             selectedWorkspaceFilter != .archived && selectedWorkspaceFilter != .starred &&
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var canDragReorderFolders: Bool {
-        isGroupedByWorkspace &&
+        selectedStatusFilter == .all &&
+            isGroupedByWorkspace &&
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -1142,12 +1185,12 @@ public final class ConversationListViewModel {
         }()
 
         let orderedBuckets = pinnedBuckets + unpinnedBuckets
-        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedStatusFilter != .all
         let ranks = manualOrder
         let multipleSections = orderedBuckets.count > 1
 
         return orderedBuckets.map { bucket in
-            let collapsed = isFolderCollapsed(bucket.id)
+            let collapsed = selectedStatusFilter != .all ? false : isFolderCollapsed(bucket.id)
             let isOverflowExpanded = expandedOverflowFolderIDs.contains(bucket.id)
             let shouldTruncate = !isSearching
                 && multipleSections
@@ -1183,11 +1226,61 @@ public final class ConversationListViewModel {
         }
     }
 
+    public struct StatusFilterCounts: Equatable, Sendable {
+        public var all: Int = 0
+        public var running: Int = 0
+        public var needsAction: Int = 0
+        public var completed: Int = 0
+        public var draft: Int = 0
+
+        public func count(for filter: StatusQuickFilter) -> Int {
+            switch filter {
+            case .all: return all
+            case .running: return running
+            case .needsAction: return needsAction
+            case .completed: return completed
+            case .draft: return draft
+            }
+        }
+    }
+
+    public func computeStatusFilterCounts() -> StatusFilterCounts {
+        let base = workspaceFilteredConversations
+        var counts = StatusFilterCounts()
+        counts.all = base.count
+        for item in base {
+            let hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
+            if item.isWorking {
+                counts.running += 1
+            }
+            if item.status.needsAction || item.status.isError {
+                counts.needsAction += 1
+            }
+            if hasLocalDraft {
+                counts.draft += 1
+            }
+            if !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError {
+                counts.completed += 1
+            }
+        }
+        return counts
+    }
+
     public var filteredConversations: [ConversationItem] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let scoped = workspaceFilteredConversations
-        if q.isEmpty { return Self.arrangeBranchTree(scoped) }
-        let matched = scoped.filter {
+        let baseScoped = workspaceFilteredConversations
+        let statusScoped: [ConversationItem]
+        if selectedStatusFilter == .all {
+            statusScoped = baseScoped
+        } else {
+            let filter = selectedStatusFilter
+            statusScoped = baseScoped.filter { item in
+                let hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
+                return filter.matches(item, hasLocalDraft: hasLocalDraft)
+            }
+        }
+        if q.isEmpty { return Self.arrangeBranchTree(statusScoped) }
+        let matched = statusScoped.filter {
             $0.title.lowercased().contains(q) ||
             $0.workspaceName.lowercased().contains(q) ||
             ($0.branchParentTitle?.lowercased().contains(q) ?? false) ||

@@ -694,15 +694,45 @@ public enum ModelDefaultsLogic {
         return .gemini
     }
 
-    /// 顶栏芯片紧凑展示名（优先查预设表，再对全名进行自然紧凑格式化）
+    /// 顶栏与输入栏芯片紧凑展示名（优先查预设表，并在中文/日文环境下将思考强度缩写为「高 / 中 / 低 / 极高 / 思考」）
     public static func compactDisplayName(forID id: String, options: [ModelOption] = []) -> String {
         let key = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return "" }
         if let known = staticCompactDisplayNameByID[key.lowercased()] {
-            return known
+            return localizeCompactEffortSuffix(known)
         }
         let full = displayName(forID: key, options: options)
-        return formatFullNameToCompact(full)
+        return localizeCompactEffortSuffix(formatFullNameToCompact(full))
+    }
+
+    private static func localizeCompactEffortSuffix(_ compact: String) -> String {
+        let lang = AppUILanguage.current
+        guard lang != .en else { return compact }
+        guard let sepRange = compact.range(of: " · ", options: .backwards) else { return compact }
+        let base = String(compact[..<sepRange.lowerBound])
+        let suffix = String(compact[sepRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let mapped: String?
+        switch suffix.lowercased() {
+        case "high":
+            mapped = "高"
+        case "med", "medium":
+            mapped = "中"
+        case "low":
+            mapped = "低"
+        case "xhigh", "extra", "extra high", "extra-high":
+            switch lang {
+            case .zhHans: mapped = "极高"
+            case .zhHant: mapped = "極高"
+            case .ja: mapped = "最高"
+            case .en: mapped = nil
+            }
+        case "think", "thinking":
+            mapped = "思考"
+        default:
+            mapped = nil
+        }
+        guard let localizedSuffix = mapped else { return compact }
+        return "\(base) · \(localizedSuffix)"
     }
 
     public static func formatFullNameToCompact(_ full: String) -> String {

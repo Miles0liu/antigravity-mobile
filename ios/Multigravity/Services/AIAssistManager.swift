@@ -61,6 +61,11 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
     }
 }
 
+public enum AIAssistChannelTarget: String, CaseIterable, Equatable, Sendable {
+    case translation = "translate"
+    case nextPrompt = "next_prompt"
+}
+
 public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var titleTranslateEnabled: Bool
     public var titleTranslateLang: String?
@@ -74,6 +79,9 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var engineMode: String?
     public var customBaseUrl: String?
     public var customModel: String?
+    public var nextPromptEngineMode: String?
+    public var nextPromptCustomBaseUrl: String?
+    public var nextPromptCustomModel: String?
 
     public static let defaultValue = AIAssistPrefsPayload(
         titleTranslateEnabled: false,
@@ -87,7 +95,10 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         postCompactRehydrateEnabled: false,
         engineMode: nil,
         customBaseUrl: nil,
-        customModel: nil
+        customModel: nil,
+        nextPromptEngineMode: nil,
+        nextPromptCustomBaseUrl: nil,
+        nextPromptCustomModel: nil
     )
 
     public init(
@@ -102,7 +113,10 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         postCompactRehydrateEnabled: Bool = false,
         engineMode: String? = nil,
         customBaseUrl: String? = nil,
-        customModel: String? = nil
+        customModel: String? = nil,
+        nextPromptEngineMode: String? = nil,
+        nextPromptCustomBaseUrl: String? = nil,
+        nextPromptCustomModel: String? = nil
     ) {
         self.titleTranslateEnabled = titleTranslateEnabled
         self.titleTranslateLang = titleTranslateLang
@@ -116,6 +130,9 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.engineMode = engineMode
         self.customBaseUrl = customBaseUrl
         self.customModel = customModel
+        self.nextPromptEngineMode = nextPromptEngineMode
+        self.nextPromptCustomBaseUrl = nextPromptCustomBaseUrl
+        self.nextPromptCustomModel = nextPromptCustomModel
     }
 
     enum CodingKeys: String, CodingKey {
@@ -124,6 +141,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
         case engineMode, customBaseUrl, customModel
+        case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -140,6 +158,9 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.engineMode = try c.decodeIfPresent(String.self, forKey: .engineMode)
         self.customBaseUrl = try c.decodeIfPresent(String.self, forKey: .customBaseUrl)
         self.customModel = try c.decodeIfPresent(String.self, forKey: .customModel)
+        self.nextPromptEngineMode = try c.decodeIfPresent(String.self, forKey: .nextPromptEngineMode)
+        self.nextPromptCustomBaseUrl = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomBaseUrl)
+        self.nextPromptCustomModel = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomModel)
     }
 
     /// Unified "实时状态翻译" toggle combining live focus status + step plan checklist.
@@ -149,6 +170,19 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
 
     public var resolvedEngineMode: AIAssistEngineMode {
         AIAssistEngineMode.from(engineMode)
+    }
+
+    /// True when Next-Prompt has not overridden the engine (`""` / `"inherit"`), following the translation channel.
+    public var nextPromptFollowsTranslation: Bool {
+        let raw = (nextPromptEngineMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return raw.isEmpty || raw == "inherit"
+    }
+
+    public var resolvedNextPromptEngineMode: AIAssistEngineMode {
+        if nextPromptFollowsTranslation {
+            return resolvedEngineMode
+        }
+        return AIAssistEngineMode.from(nextPromptEngineMode)
     }
 }
 
@@ -194,6 +228,12 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let savedKeySlots: [String: String]?
     public let usingCustomEngine: Bool?
     public let providers: [AIAssistProviderSpec]?
+    public let nextPromptModelId: String?
+    public let nextPromptModelName: String?
+    public let nextPromptAvailable: Bool?
+    public let nextPromptHasCustomApiKey: Bool?
+    public let nextPromptMaskedApiKey: String?
+    public let nextPromptUsingCustomEngine: Bool?
     public let testOk: Bool?
     public let testMessage: String?
     public let testLatencyMs: Int64?
@@ -340,13 +380,16 @@ public final class AIAssistManager {
 
     public private(set) var prefs: AIAssistPrefsPayload = .defaultValue
     public private(set) var modelName: String = "Gemini 3.8 Flash"
+    public private(set) var nextPromptModelName: String = "Gemini 3.8 Flash"
     public private(set) var resolvedLangName: String = ""
     public private(set) var isAvailable: Bool = true
+    public private(set) var isNextPromptAvailable: Bool = true
     public private(set) var rehydrateHookInstalled: Bool = false
     public private(set) var hasCustomApiKey: Bool = false
     public private(set) var maskedApiKey: String = ""
     public private(set) var savedKeySlots: [String: String] = [:]
     public private(set) var usingCustomEngine: Bool = false
+    public private(set) var nextPromptUsingCustomEngine: Bool = false
     public private(set) var providers: [AIAssistProviderSpec] = []
     public private(set) var remoteModels: [AIAssistRemoteModelItem] = []
     public private(set) var remoteModelsSlotKey: String = ""
@@ -433,6 +476,16 @@ public final class AIAssistManager {
         return modelName
     }
 
+    public var nextPromptEngineSummaryLabel: String {
+        if prefs.nextPromptFollowsTranslation {
+            return String(localized: "跟随翻译通道")
+        }
+        if prefs.resolvedNextPromptEngineMode == .builtin {
+            return String(localized: "Antigravity 内置")
+        }
+        return nextPromptModelName
+    }
+
     /// Minimal compatibility fallback when paired with an older gateway that does not yet dispatch `providers`.
     private static func fallbackProviderSpec(for mode: AIAssistEngineMode) -> AIAssistProviderSpec {
         AIAssistProviderSpec(
@@ -481,11 +534,13 @@ public final class AIAssistManager {
         prefs = .defaultValue
         resolvedLangName = ""
         isAvailable = true
+        isNextPromptAvailable = true
         rehydrateHookInstalled = false
         hasCustomApiKey = false
         maskedApiKey = ""
         savedKeySlots = [:]
         usingCustomEngine = false
+        nextPromptUsingCustomEngine = false
         providers = []
         clearRemoteModels()
         clearTestFeedback()
@@ -548,8 +603,14 @@ public final class AIAssistManager {
         if let name = status.modelName, !name.isEmpty {
             self.modelName = name
         }
+        if let npName = status.nextPromptModelName, !npName.isEmpty {
+            self.nextPromptModelName = npName
+        } else {
+            self.nextPromptModelName = self.modelName
+        }
         self.resolvedLangName = status.resolvedLangName ?? ""
         self.isAvailable = status.available ?? true
+        self.isNextPromptAvailable = status.nextPromptAvailable ?? self.isAvailable
         self.rehydrateHookInstalled = status.rehydrateHookInstalled ?? status.prefs.postCompactRehydrateEnabled
         self.hasCustomApiKey = status.hasCustomApiKey ?? false
         self.maskedApiKey = status.maskedApiKey ?? ""
@@ -559,6 +620,7 @@ public final class AIAssistManager {
             self.savedKeySlots = [:]
         }
         self.usingCustomEngine = status.usingCustomEngine ?? false
+        self.nextPromptUsingCustomEngine = status.nextPromptUsingCustomEngine ?? (status.prefs.nextPromptFollowsTranslation ? self.usingCustomEngine : false)
         if let dispatchedProviders = status.providers, !dispatchedProviders.isEmpty {
             self.providers = dispatchedProviders
         }
@@ -1264,6 +1326,8 @@ public final class AIAssistManager {
     /// Saves custom engine mode / endpoint / model / API key, optionally running a live connectivity check.
     /// Pass `newApiKey: nil` to preserve any already-saved key on the gateway, or `""` to explicitly clear it.
     public func updateCustomEngine(
+        target: AIAssistChannelTarget = .translation,
+        followTranslation: Bool = false,
         mode: AIAssistEngineMode,
         baseURL: String,
         model: String,
@@ -1272,18 +1336,42 @@ public final class AIAssistManager {
     ) async {
         let prev = prefs
         var next = prefs
-        next.engineMode = mode == .builtin ? nil : mode.rawValue
-        next.customBaseUrl = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.customModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body: [String: Any] = [:]
 
-        var body: [String: Any] = [
-            "engineMode": mode.rawValue,
-            "customBaseUrl": baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-            "customModel": model.trimmingCharacters(in: .whitespacesAndNewlines)
-        ]
-        if let key = newApiKey {
-            body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if target == .nextPrompt {
+            if followTranslation {
+                next.nextPromptEngineMode = nil
+                next.nextPromptCustomBaseUrl = ""
+                next.nextPromptCustomModel = ""
+                body["nextPromptEngineMode"] = "inherit"
+                body["nextPromptCustomBaseUrl"] = ""
+                body["nextPromptCustomModel"] = ""
+            } else {
+                next.nextPromptEngineMode = mode.rawValue
+                next.nextPromptCustomBaseUrl = mode == .builtin ? "" : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                next.nextPromptCustomModel = mode == .builtin ? "" : model.trimmingCharacters(in: .whitespacesAndNewlines)
+                body["nextPromptEngineMode"] = mode.rawValue
+                body["nextPromptCustomBaseUrl"] = next.nextPromptCustomBaseUrl ?? ""
+                body["nextPromptCustomModel"] = next.nextPromptCustomModel ?? ""
+                if let key = newApiKey {
+                    body["nextPromptCustomApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+            if testConnection {
+                body["testTarget"] = "next_prompt"
+            }
+        } else {
+            next.engineMode = mode == .builtin ? nil : mode.rawValue
+            next.customBaseUrl = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.customModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["engineMode"] = mode.rawValue
+            body["customBaseUrl"] = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["customModel"] = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let key = newApiKey {
+                body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
+
         if testConnection {
             body["testConnection"] = true
             isTestingConnection = true

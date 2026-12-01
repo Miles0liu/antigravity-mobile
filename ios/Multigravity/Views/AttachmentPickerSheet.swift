@@ -3,38 +3,23 @@ import UIKit
 import UniformTypeIdentifiers
 import VisionKit
 
-/// Compact, privacy-first attachment & file-type selector sheet behind the chat "+" button.
-/// Replaces full-library photo scanning with 5 clear file/media categories and Apple's out-of-process `PHPicker`.
-struct AttachmentPickerSheet: View {
+/// Floating Liquid-Glass attachment popover anchored directly above the composer "+" button.
+/// Preserves keyboard focus when opened, uses system out-of-process `PHPicker` (zero full-album permission),
+/// and presents 5 clean file/media rows aligned with the unified frosted-glass UI language.
+struct ChatAttachmentGlassPopover: View {
+    @Binding var isPresented: Bool
+    let bottomOffset: CGFloat
     let remainingImageSlots: Int
     let onPhotosPicked: ([UIImage]) -> Void
     let onOpenAudioRecorder: () -> Void
     let onOpenCamera: () -> Void
     let onOpenDocumentScanner: () -> Void
+    let onOpenContextMention: () -> Void
     let onFilesPicked: ([URL]) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
-    private enum CategoryKind: Identifiable {
-        case photos
-        case documents
-        case codeAndConfig
-        case audioAndVideo
-        case archivesAndAll
-
-        var id: String {
-            switch self {
-            case .photos: return "photos"
-            case .documents: return "documents"
-            case .codeAndConfig: return "code"
-            case .audioAndVideo: return "media"
-            case .archivesAndAll: return "all"
-            }
-        }
-    }
-
-    private static var documentContentTypes: [UTType] {
+    fileprivate static var documentContentTypes: [UTType] {
         var types: [UTType] = [
             .pdf,
             .plainText,
@@ -55,7 +40,7 @@ struct AttachmentPickerSheet: View {
         return types
     }
 
-    private static var codeContentTypes: [UTType] {
+    fileprivate static var codeAndMediaContentTypes: [UTType] {
         var types: [UTType] = [
             .sourceCode,
             .json,
@@ -66,18 +51,7 @@ struct AttachmentPickerSheet: View {
             .pythonScript,
             .javaScript,
             .plainText,
-            .log
-        ]
-        for ext in ["ts", "tsx", "jsx", "swift", "go", "rs", "py", "rb", "java", "kt", "c", "cpp", "h", "cs", "php", "sql", "toml", "ini", "conf", "vue", "svelte", "css", "scss"] {
-            if let ut = UTType(filenameExtension: ext), !types.contains(ut) {
-                types.append(ut)
-            }
-        }
-        return types
-    }
-
-    private static var mediaContentTypes: [UTType] {
-        [
+            .log,
             .audio,
             .movie,
             .video,
@@ -87,26 +61,60 @@ struct AttachmentPickerSheet: View {
             .wav,
             .aiff
         ]
+        for ext in ["ts", "tsx", "jsx", "swift", "go", "rs", "py", "rb", "java", "kt", "c", "cpp", "h", "cs", "php", "sql", "toml", "ini", "conf", "vue", "svelte", "css", "scss"] {
+            if let ut = UTType(filenameExtension: ext), !types.contains(ut) {
+                types.append(ut)
+            }
+        }
+        return types
+    }
+
+    private func closePopover() {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.90)) {
+            isPresented = false
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            headerBar
-                .padding(.top, 18)
-                .padding(.horizontal, 18)
+        let cardShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
-            VStack(spacing: 8) {
-                attachmentRow(
-                    icon: "photo.on.rectangle.angled",
-                    tint: .indigo,
-                    title: localized("照片与图片", "照片與圖片", "写真と画像", "Photos & Images"),
-                    subtitle: remainingImageSlots > 0
-                        ? localized("系统隐私选图，无需授权整个相册", "系統隱私選圖，無需授權整個相簿", "プライバシー保護モードで選択（権限不要）", "System privacy picker, no album permission needed")
-                        : localized("当前草稿图片数量已达上限", "目前草稿圖片數量已達上限", "添付可能な画像の上限に達しました", "Image limit reached for this message"),
+        ZStack(alignment: .bottomLeading) {
+            Color.black.opacity(0.001)
+                .ignoresSafeArea(.container)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    closePopover()
+                }
+
+            VStack(alignment: .leading, spacing: 4) {
+                glassMenuRow(
+                    icon: "camera",
+                    title: localized("相机", "相機", "カメラ", "Camera"),
                     isDisabled: remainingImageSlots <= 0,
-                    trailingActionTitle: remainingImageSlots > 0 ? localized("拍照", "拍照", "カメラ", "Camera") : nil,
-                    trailingActionIcon: "camera.fill",
-                    onPrimaryTap: {
+                    trailingIcon: VNDocumentCameraViewController.isSupported ? "doc.viewfinder" : nil,
+                    trailingAccessibilityLabel: localized("扫描文稿", "掃描文件", "書類スキャン", "Scan Document"),
+                    onTap: {
+                        guard remainingImageSlots > 0 else {
+                            UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                            return
+                        }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        closePopover()
+                        onOpenCamera()
+                    },
+                    onTrailingTap: VNDocumentCameraViewController.isSupported ? {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        closePopover()
+                        onOpenDocumentScanner()
+                    } : nil
+                )
+
+                glassMenuRow(
+                    icon: "photo",
+                    title: localized("照片", "照片", "写真", "Photos"),
+                    isDisabled: remainingImageSlots <= 0,
+                    onTap: {
                         guard remainingImageSlots > 0 else {
                             UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                             return
@@ -114,197 +122,145 @@ struct AttachmentPickerSheet: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         let slots = remainingImageSlots
                         let callback = onPhotosPicked
-                        dismiss()
+                        closePopover()
                         ZLPhotoPickerBridge.shared.present(maxCount: slots, onImagesPicked: callback)
-                    },
-                    onTrailingTap: {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismiss()
-                        onOpenCamera()
                     }
                 )
 
-                attachmentRow(
-                    icon: "doc.richtext.fill",
-                    tint: .orange,
-                    title: localized("文档与表格", "文件與試算表", "ドキュメント・表", "Documents & Sheets"),
-                    subtitle: localized("PDF、Markdown、Office、TXT、CSV", "PDF、Markdown、Office、TXT、CSV", "PDF、Markdown、Office、TXT、CSV", "PDF, Markdown, Office, TXT, CSV"),
-                    trailingActionTitle: VNDocumentCameraViewController.isSupported ? localized("扫描", "掃描", "スキャン", "Scan") : nil,
-                    trailingActionIcon: "doc.viewfinder",
-                    onPrimaryTap: {
+                glassMenuRow(
+                    icon: "doc.text",
+                    title: localized("文档与表格", "文件與試算表", "ドキュメント", "Documents"),
+                    onTap: {
                         openDocumentPicker(types: Self.documentContentTypes)
-                    },
-                    onTrailingTap: VNDocumentCameraViewController.isSupported ? {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismiss()
-                        onOpenDocumentScanner()
-                    } : nil
-                )
-
-                attachmentRow(
-                    icon: "curlybraces",
-                    tint: .teal,
-                    title: localized("代码与配置", "程式碼與設定", "コード・設定ファイル", "Code & Configs"),
-                    subtitle: localized("源码、JSON / YAML、脚本与日志文件", "原始碼、JSON / YAML、腳本與日誌檔", "ソースコード、JSON/YAML、スクリプト、ログ", "Source code, JSON/YAML, scripts & logs"),
-                    onPrimaryTap: {
-                        openDocumentPicker(types: Self.codeContentTypes)
                     }
                 )
 
-                attachmentRow(
-                    icon: "waveform",
-                    tint: .purple,
-                    title: localized("音频与视频", "音訊與影片", "音声・動画メディア", "Audio & Video"),
-                    subtitle: localized("MP3、M4A、WAV、MP4、MOV 媒体文件", "MP3、M4A、WAV、MP4、MOV 媒體檔案", "MP3、M4A、WAV、MP4、MOV メディア", "MP3, M4A, WAV, MP4, MOV media files"),
-                    trailingActionTitle: localized("录音", "錄音", "録音", "Record"),
-                    trailingActionIcon: "mic.fill",
-                    onPrimaryTap: {
-                        openDocumentPicker(types: Self.mediaContentTypes)
+                glassMenuRow(
+                    icon: "curlybraces",
+                    title: localized("代码与媒体", "程式碼與媒體", "コード・メディア", "Code & Media"),
+                    trailingIcon: "mic",
+                    trailingAccessibilityLabel: localized("录制语音", "錄製語音", "音声録音", "Record Audio"),
+                    onTap: {
+                        openDocumentPicker(types: Self.codeAndMediaContentTypes)
                     },
                     onTrailingTap: {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismiss()
+                        closePopover()
                         onOpenAudioRecorder()
                     }
                 )
 
-                attachmentRow(
-                    icon: "archivebox.fill",
-                    tint: .blue,
-                    title: localized("压缩包与全部文件", "壓縮檔與所有檔案", "アーカイブ・すべてのファイル", "Archives & Any File"),
-                    subtitle: localized("ZIP、TAR、GZ 及任意扩展名本地文件", "ZIP、TAR、GZ 及任意副檔名本機檔案", "ZIP、TAR、GZ および任意のファイル", "ZIP, TAR, GZ, and any file format"),
-                    onPrimaryTap: {
+                glassMenuRow(
+                    icon: "paperclip",
+                    title: localized("全部文件", "所有檔案", "すべてのファイル", "All Files"),
+                    trailingIcon: "at",
+                    trailingAccessibilityLabel: localized("引用上下文", "引用上下文", "コンテキスト参照", "Mention Context"),
+                    onTap: {
                         openDocumentPicker(types: [.item])
+                    },
+                    onTrailingTap: {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        closePopover()
+                        onOpenContextMention()
                     }
                 )
             }
-            .padding(.horizontal, 14)
-
-            Spacer(minLength: 8)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            colorScheme == .dark
-                ? Color(uiColor: .systemGroupedBackground)
-                : Color(uiColor: .systemGroupedBackground)
-        )
-        .presentationDetents([.height(438)])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
-    }
-
-    private var headerBar: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(localized("添加附件", "新增附件", "添付ファイルを追加", "Add Attachment"))
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(.primary)
-                Text(localized("长按输入框 + 号可快捷引用 @ 上下文", "長按輸入框 + 號可快捷引用 @ 上下文", "入力欄の + 長押しで @ コンテキスト参照", "Long-press + in composer for @ context"))
-                    .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .frame(width: 232)
+            .background {
+                ZStack {
+                    cardShape
+                        .fill(.ultraThinMaterial)
+                    cardShape
+                        .fill(
+                            colorScheme == .dark
+                                ? Color(red: 0.11, green: 0.115, blue: 0.135).opacity(0.66)
+                                : Color.white.opacity(0.76)
+                        )
+                }
             }
-            Spacer(minLength: 6)
-            HStack(spacing: 4) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 10.5, weight: .semibold))
-                Text(localized("隐私保护", "隱私保護", "プライバシー保護", "Privacy Safe"))
-                    .font(.system(size: 11, weight: .semibold))
+            .clipShape(cardShape)
+            .overlay {
+                cardShape
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: colorScheme == .dark
+                                ? [Color.white.opacity(0.24), Color.white.opacity(0.07)]
+                                : [Color.black.opacity(0.12), Color.black.opacity(0.05)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                    .allowsHitTesting(false)
             }
-            .foregroundColor(.indigo)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
-            .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.10))
-            .clipShape(Capsule())
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14),
+                radius: 24,
+                x: 0,
+                y: 10
+            )
+            .padding(.leading, 14)
+            .padding(.bottom, bottomOffset)
         }
     }
 
     @ViewBuilder
-    private func attachmentRow(
+    private func glassMenuRow(
         icon: String,
-        tint: Color,
         title: String,
-        subtitle: String,
         isDisabled: Bool = false,
-        trailingActionTitle: String? = nil,
-        trailingActionIcon: String? = nil,
-        onPrimaryTap: @escaping () -> Void,
+        trailingIcon: String? = nil,
+        trailingAccessibilityLabel: String = "",
+        onTap: @escaping () -> Void,
         onTrailingTap: (() -> Void)? = nil
     ) -> some View {
-        HStack(spacing: 12) {
-            Button(action: onPrimaryTap) {
-                HStack(spacing: 12) {
+        HStack(spacing: 8) {
+            Button(action: onTap) {
+                HStack(spacing: 13) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(tint.opacity(colorScheme == .dark ? 0.18 : 0.12))
-                            .frame(width: 40, height: 40)
+                        Circle()
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.07))
+                            .frame(width: 38, height: 38)
                         Image(systemName: icon)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundColor(isDisabled ? .secondary : tint)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(isDisabled ? Color.secondary : Color.primary)
                     }
 
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        Text(title)
-                            .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundColor(isDisabled ? .secondary : .primary)
-                            .lineLimit(1)
-                        Text(subtitle)
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    }
+                    Text(title)
+                        .font(.system(size: 15.5, weight: .medium))
+                        .foregroundStyle(isDisabled ? Color.secondary : Color.primary)
+                        .lineLimit(1)
 
-                    Spacer(minLength: 4)
-
-                    if trailingActionTitle == nil {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary.opacity(0.55))
-                    }
+                    Spacer(minLength: 0)
                 }
+                .padding(.vertical, 5)
+                .padding(.leading, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            if let actionTitle = trailingActionTitle, let onTrailingTap {
+            if let trailingIcon, let onTrailingTap {
                 Button(action: onTrailingTap) {
-                    HStack(spacing: 4.5) {
-                        if let actionIcon = trailingActionIcon {
-                            Image(systemName: actionIcon)
-                                .font(.system(size: 11.5, weight: .semibold))
-                        }
-                        Text(actionTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundColor(tint)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6.5)
-                    .background(tint.opacity(colorScheme == .dark ? 0.16 : 0.10))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(tint.opacity(0.24), lineWidth: 0.7)
-                    )
+                    Image(systemName: trailingIcon)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055), in: Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .padding(.trailing, 2)
+                .accessibilityLabel(trailingAccessibilityLabel)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05), lineWidth: 0.7)
-        )
     }
 
     private func openDocumentPicker(types: [UTType]) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let callback = onFilesPicked
-        dismiss()
+        closePopover()
         SystemDocumentPickerBridge.shared.present(
             contentTypes: types,
             allowsMultipleSelection: true,

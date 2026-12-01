@@ -26,7 +26,10 @@
     tNextPrompt: "Next-prompt suggestion chips",
     tNextPromptSub: "Shows AI-predicted follow-up prompt chips above the input box after a turn completes.",
     tLang: "Target translation language",
-    secEngine: "Inference Engine (DeepSeek / OpenAI / Gemini / Claude)",
+    secEngine: "Inference Channels (Translation & Next-Prompt)",
+    engineTabTranslate: "Translation Engine",
+    engineTabNextPrompt: "Next-Prompt Engine",
+    optInheritTranslate: "Follow Translation Engine",
     provider: "Provider",
     presets: "Quick Presets",
     baseUrl: "Base URL",
@@ -38,6 +41,7 @@
     fetching: "Fetching...",
     saveBtn: "Save Settings",
     testBtn: "Test Translation Now",
+    testPromptBtn: "Test Prompt Engine",
     testing: "Testing...",
     savedOk: "Saved successfully",
     logsFilterAll: "All Modules",
@@ -72,7 +76,10 @@
     tNextPrompt: "次のプロンプト提案チップ",
     tNextPromptSub: "応答完了後に入力欄の上に次の質問・指示候補を表示します。",
     tLang: "翻訳先言語",
-    secEngine: "推論エンジン (DeepSeek / OpenAI / Gemini / Claude)",
+    secEngine: "推論チャンネル (翻訳 / プロンプト提案)",
+    engineTabTranslate: "翻訳エンジン",
+    engineTabNextPrompt: "プロンプト提案エンジン",
+    optInheritTranslate: "翻訳エンジンに追従",
     provider: "プロバイダー",
     presets: "プリセット",
     baseUrl: "Base URL",
@@ -84,6 +91,7 @@
     fetching: "取得中...",
     saveBtn: "設定を保存",
     testBtn: "翻訳テスト",
+    testPromptBtn: "提案エンジンをテスト",
     testing: "テスト中...",
     savedOk: "保存しました",
     logsFilterAll: "すべて",
@@ -118,7 +126,10 @@
     tNextPrompt: "下一步提示詞建議氣泡",
     tNextPromptSub: "每輪對話完成後在輸入框上方顯示快捷後續指令建議。",
     tLang: "目標翻譯語言",
-    secEngine: "推理引擎 (DeepSeek / OpenAI / Gemini / Claude)",
+    secEngine: "推理通道（翻譯與提示詞建議可獨立配置）",
+    engineTabTranslate: "翻譯推理通道",
+    engineTabNextPrompt: "提示詞建議通道",
+    optInheritTranslate: "跟隨翻譯通道",
     provider: "供應商",
     presets: "快捷預設端點",
     baseUrl: "Base URL",
@@ -130,6 +141,7 @@
     fetching: "拉取中...",
     saveBtn: "儲存設定",
     testBtn: "立即測試翻譯",
+    testPromptBtn: "測試建議通道",
     testing: "測試中...",
     savedOk: "設定已儲存並立即生效",
     logsFilterAll: "全部模組",
@@ -164,7 +176,10 @@
     tNextPrompt: "下一步提示词建议气泡",
     tNextPromptSub: "每轮对话完成后在输入框上方挂载快捷追问与后续指令建议。",
     tLang: "目标翻译语言",
-    secEngine: "推理引擎 (DeepSeek / OpenAI / Gemini / Claude)",
+    secEngine: "推理通道（支持翻译与提示词建议独立选型）",
+    engineTabTranslate: "翻译推理通道",
+    engineTabNextPrompt: "提示词建议通道",
+    optInheritTranslate: "跟随翻译通道",
     provider: "供应商",
     presets: "快捷预设端点",
     baseUrl: "Base URL",
@@ -176,6 +191,7 @@
     fetching: "拉取中...",
     saveBtn: "保存配置",
     testBtn: "立即测试翻译",
+    testPromptBtn: "测试建议通道",
     testing: "测试中...",
     savedOk: "配置已保存并立即生效",
     logsFilterAll: "全部模块",
@@ -206,14 +222,23 @@
       nextPromptEnabled: true,
       engineMode: "",
       customBaseUrl: "",
-      customModel: ""
+      customModel: "",
+      nextPromptEngineMode: "",
+      nextPromptCustomBaseUrl: "",
+      nextPromptCustomModel: ""
     },
     resolvedLang: UI_LANG === "zh" ? "zh-Hans" : UI_LANG,
     providers: [],
     usingCustomEngine: false,
     hasCustomApiKey: false,
     maskedApiKey: "",
+    savedKeySlots: {},
     modelName: "",
+    nextPromptUsingCustomEngine: false,
+    nextPromptHasCustomApiKey: false,
+    nextPromptMaskedApiKey: "",
+    nextPromptModelName: "",
+    engineTarget: "translate",
     cache: new Map(), // key = kind + "|" + lang + "|" + orig -> translated
     inFlight: new Set(),
     failedUntil: new Map(),
@@ -327,7 +352,12 @@
     state.usingCustomEngine = !!data.usingCustomEngine;
     state.hasCustomApiKey = !!data.hasCustomApiKey;
     state.maskedApiKey = data.maskedApiKey || "";
+    state.savedKeySlots = (data.savedKeySlots && typeof data.savedKeySlots === "object") ? data.savedKeySlots : {};
     state.modelName = data.modelName || data.modelId || "";
+    state.nextPromptUsingCustomEngine = !!data.nextPromptUsingCustomEngine;
+    state.nextPromptHasCustomApiKey = !!data.nextPromptHasCustomApiKey;
+    state.nextPromptMaskedApiKey = data.nextPromptMaskedApiKey || "";
+    state.nextPromptModelName = data.nextPromptModelName || data.nextPromptModelId || "";
   }
 
   let lastTitleKickAt = 0;
@@ -1497,19 +1527,49 @@
     card1.appendChild(langRow);
     body.appendChild(card1);
 
-    // 2. Engine Card
+    // 2. Engine Card (Supports independent Translation vs Next-Prompt engine configuration)
     const card2 = document.createElement("div");
     card2.className = "mgy-ai-card";
-    card2.innerHTML = `<div style="font-weight:600;font-size:12.5px;opacity:0.8;">${escHtml(L.secEngine)}</div>`;
+    const card2Header = document.createElement("div");
+    card2Header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+    card2Header.innerHTML = `<div style="font-weight:600;font-size:12.5px;opacity:0.8;">${escHtml(L.secEngine)}</div>`;
 
-    const providers = state.providers.length ? state.providers : [
+    const targetTabs = document.createElement("div");
+    targetTabs.className = "mgy-ai-chips";
+    [
+      ["translate", L.engineTabTranslate],
+      ["next_prompt", L.engineTabNextPrompt]
+    ].forEach(([tKey, tLabel]) => {
+      const tb = document.createElement("button");
+      tb.type = "button";
+      tb.className = "mgy-ai-chip" + (state.engineTarget === tKey ? " active" : "");
+      tb.textContent = tLabel;
+      tb.addEventListener("click", () => {
+        if (state.engineTarget === tKey) return;
+        state.engineTarget = tKey;
+        state.pendingClearKey = false;
+        body.textContent = "";
+        renderSettingsTab(body);
+      });
+      targetTabs.appendChild(tb);
+    });
+    card2Header.appendChild(targetTabs);
+    card2.appendChild(card2Header);
+
+    const isNP = state.engineTarget === "next_prompt";
+    const baseProviders = state.providers.length ? state.providers : [
       { id: "builtin", name: "Antigravity 内置（默认）", defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false },
       { id: "openai", name: "OpenAI 兼容接口", defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
         { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
       ] }
     ];
+    const providers = isNP
+      ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
+      : baseProviders;
 
-    let curMode = (state.prefs.engineMode || "builtin").toLowerCase();
+    let curMode = isNP
+      ? (state.prefs.nextPromptEngineMode || "inherit").toLowerCase()
+      : (state.prefs.engineMode || "builtin").toLowerCase();
     const provSel = document.createElement("select");
     provSel.className = "mgy-ai-select";
     providers.forEach((p) => {
@@ -1518,10 +1578,13 @@
       o.textContent = p.name || p.id;
       provSel.appendChild(o);
     });
-    provSel.value = providers.some((p) => p.id === curMode) ? curMode : "builtin";
+    provSel.value = providers.some((p) => p.id === curMode) ? curMode : (isNP ? "inherit" : "builtin");
 
+    const activeEffectiveLabel = isNP
+      ? (state.nextPromptModelName || state.modelName || "Antigravity Built-in")
+      : (state.modelName || "Antigravity Built-in");
     const provRow = document.createElement("div");
-    provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.provider)}</div>`;
+    provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>${escHtml(L.provider)}</span><span style="opacity:0.85;">${escHtml(activeEffectiveLabel)}</span></div>`;
     provRow.appendChild(provSel);
     card2.appendChild(provRow);
 
@@ -1531,7 +1594,7 @@
     const presetsWrap = document.createElement("div");
     const baseInput = document.createElement("input");
     baseInput.className = "mgy-ai-input";
-    baseInput.value = state.prefs.customBaseUrl || "";
+    baseInput.value = isNP ? (state.prefs.nextPromptCustomBaseUrl || "") : (state.prefs.customBaseUrl || "");
     const keyInput = document.createElement("input");
     keyInput.className = "mgy-ai-input";
     keyInput.type = "password";
@@ -1540,7 +1603,7 @@
     keyInfoRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;font-size:11.5px;opacity:0.75;margin-top:4px;";
     const modelInput = document.createElement("input");
     modelInput.className = "mgy-ai-input";
-    modelInput.value = state.prefs.customModel || "";
+    modelInput.value = isNP ? (state.prefs.nextPromptCustomModel || "") : (state.prefs.customModel || "");
     const recChipsWrap = document.createElement("div");
     recChipsWrap.className = "mgy-ai-chips";
     const remoteModelsWrap = document.createElement("div");
@@ -1552,17 +1615,32 @@
       return providers.find((p) => p.id === provSel.value) || providers[0];
     }
 
+    function currentSavedMaskedKey(spec) {
+      if (!spec || spec.id === "builtin" || spec.id === "inherit") return "";
+      const rawUrl = (baseInput.value || "").trim() || spec.defaultBaseUrl || "";
+      try {
+        const u = new URL(rawUrl);
+        let port = u.port;
+        if ((u.protocol === "https:" && port === "443") || (u.protocol === "http:" && port === "80")) port = "";
+        const slot = spec.id + "|" + u.protocol + "//" + u.hostname.toLowerCase() + (port ? ":" + port : "");
+        if (state.savedKeySlots && state.savedKeySlots[slot]) return state.savedKeySlots[slot];
+      } catch (_) {}
+      if (isNP) return state.nextPromptHasCustomApiKey ? state.nextPromptMaskedApiKey : "";
+      return state.hasCustomApiKey ? state.maskedApiKey : "";
+    }
+
     function syncCustomFields(fromProviderChange) {
       const spec = currentSpec();
-      const isBuiltin = !spec || spec.id === "builtin";
-      customWrap.style.display = isBuiltin ? "none" : "flex";
-      if (isBuiltin) return;
+      const isNonCustom = !spec || spec.id === "builtin" || spec.id === "inherit";
+      customWrap.style.display = isNonCustom ? "none" : "flex";
+      if (isNonCustom) return;
       if (fromProviderChange) {
         baseInput.value = spec.defaultBaseUrl || "";
         modelInput.value = spec.defaultModel || "";
       }
       baseInput.placeholder = spec.defaultBaseUrl || "";
-      keyInput.placeholder = state.hasCustomApiKey && !state.pendingClearKey ? (L.apiKeySaved + state.maskedApiKey) : (spec.keyPlaceholder || "API Key");
+      const savedMasked = !state.pendingClearKey ? currentSavedMaskedKey(spec) : "";
+      keyInput.placeholder = savedMasked ? (L.apiKeySaved + savedMasked) : (spec.keyPlaceholder || "API Key");
       modelInput.placeholder = spec.defaultModel || "";
 
       presetsWrap.textContent = "";
@@ -1592,9 +1670,9 @@
       }
 
       keyInfoRow.textContent = "";
-      if (state.hasCustomApiKey && !state.pendingClearKey) {
+      if (savedMasked) {
         const s = document.createElement("span");
-        s.textContent = L.apiKeySaved + state.maskedApiKey;
+        s.textContent = L.apiKeySaved + savedMasked;
         const clr = document.createElement("button");
         clr.type = "button";
         clr.className = "mgy-ai-chip";
@@ -1713,24 +1791,40 @@
       feedback.textContent = "";
       try {
         const mode = provSel.value;
-        const patch = {
-          engineMode: mode === "builtin" ? "" : mode,
-          customBaseUrl: mode === "builtin" ? "" : baseInput.value.trim(),
-          customModel: mode === "builtin" ? "" : modelInput.value.trim()
-        };
-        if (state.pendingClearKey) {
-          patch.customApiKey = "";
-        } else if (keyInput.value.trim()) {
-          patch.customApiKey = keyInput.value.trim();
+        let patch;
+        if (isNP) {
+          const isNonCustom = mode === "inherit" || mode === "builtin";
+          patch = {
+            nextPromptEngineMode: mode === "inherit" ? "" : mode,
+            nextPromptCustomBaseUrl: isNonCustom ? "" : baseInput.value.trim(),
+            nextPromptCustomModel: isNonCustom ? "" : modelInput.value.trim()
+          };
+          if (state.pendingClearKey) {
+            patch.nextPromptCustomApiKey = "";
+          } else if (keyInput.value.trim()) {
+            patch.nextPromptCustomApiKey = keyInput.value.trim();
+          }
+        } else {
+          patch = {
+            engineMode: mode === "builtin" ? "" : mode,
+            customBaseUrl: mode === "builtin" ? "" : baseInput.value.trim(),
+            customModel: mode === "builtin" ? "" : modelInput.value.trim()
+          };
+          if (state.pendingClearKey) {
+            patch.customApiKey = "";
+          } else if (keyInput.value.trim()) {
+            patch.customApiKey = keyInput.value.trim();
+          }
         }
         await savePrefsPatch(patch);
         state.pendingClearKey = false;
         keyInput.value = "";
-        state.cache.clear();
+        if (!isNP) state.cache.clear();
         syncCustomFields(false);
+        const effName = isNP ? state.nextPromptModelName : state.modelName;
         feedback.style.color = "#22c55e";
-        feedback.textContent = "✓ " + L.savedOk + (state.modelName ? (" (" + state.modelName + ")") : "");
-        scheduleDomScan();
+        feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
+        if (!isNP) scheduleDomScan();
       } catch (err) {
         feedback.style.color = "#f87171";
         feedback.textContent = "✗ " + err.message;
@@ -1742,7 +1836,7 @@
     const testBtn = document.createElement("button");
     testBtn.type = "button";
     testBtn.className = "mgy-ai-btn";
-    testBtn.textContent = L.testBtn;
+    testBtn.textContent = isNP ? L.testPromptBtn : L.testBtn;
     testBtn.addEventListener("click", async () => {
       testBtn.disabled = true;
       testBtn.textContent = L.testing;
@@ -1750,23 +1844,42 @@
       feedback.textContent = "";
       const t0 = performance.now();
       try {
-        const sample = "Reading configuration files and verifying step translation.";
-        const out = await callTranslateAPI("desktop.settings_test", "thought", [{ id: "t1", text: sample }], true);
-        const ms = Math.round(performance.now() - t0);
-        const tr = out && out.t1;
-        if (tr) {
-          feedback.style.color = "#22c55e";
-          feedback.textContent = `✓ (${ms}ms · ${state.modelName || "engine"}) ${tr}`;
+        if (isNP) {
+          const res = await fetch("/gateway/ai-assist/prefs", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ testConnection: true, testTarget: "next_prompt" })
+          });
+          const data = await res.json();
+          applyStatusPayload(data);
+          const ms = data.testLatencyMs || Math.round(performance.now() - t0);
+          if (data.testOk) {
+            feedback.style.color = "#22c55e";
+            feedback.textContent = `✓ (${ms}ms) ${data.testMessage || state.nextPromptModelName || "OK"}`;
+          } else {
+            feedback.style.color = "#f87171";
+            feedback.textContent = `✗ (${ms}ms) ${data.testMessage || "Test failed"}`;
+          }
         } else {
-          feedback.style.color = "#f59e0b";
-          feedback.textContent = `(${ms}ms) 未返回译文，请切到「${L.tabLogs}」查看详细原因。`;
+          const sample = "Reading configuration files and verifying step translation.";
+          const out = await callTranslateAPI("desktop.settings_test", "thought", [{ id: "t1", text: sample }], true);
+          const ms = Math.round(performance.now() - t0);
+          const tr = out && out.t1;
+          if (tr) {
+            feedback.style.color = "#22c55e";
+            feedback.textContent = `✓ (${ms}ms · ${state.modelName || "engine"}) ${tr}`;
+          } else {
+            feedback.style.color = "#f59e0b";
+            feedback.textContent = `(${ms}ms) 未返回译文，请切到「${L.tabLogs}」查看详细原因。`;
+          }
         }
       } catch (err) {
         feedback.style.color = "#f87171";
         feedback.textContent = "✗ " + err.message;
       } finally {
         testBtn.disabled = false;
-        testBtn.textContent = L.testBtn;
+        testBtn.textContent = isNP ? L.testPromptBtn : L.testBtn;
       }
     });
 

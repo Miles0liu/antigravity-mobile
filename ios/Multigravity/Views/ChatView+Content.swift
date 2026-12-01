@@ -261,6 +261,7 @@ extension ChatView {
                     )
                 )
         }
+        .scrollClipDisabled()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(name: "ChatScrollViewSpace")
         .onPreferenceChange(ChatVisibleMessagesPreferenceKey.self) { visibleGeometries in

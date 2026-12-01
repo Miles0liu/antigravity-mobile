@@ -277,7 +277,6 @@ public struct ChatView: View {
                             .readableChatWidth(horizontalSizeClass == .regular)
                             .layoutPriority(showVoiceTroubleshootBubble && !voiceCall.isInCall ? 1 : 0)
                     }
-                    .clipped()
                     
                     if !isInputExpanded {
                         floatingSlashCommandPopup
@@ -310,8 +309,10 @@ public struct ChatView: View {
                     )
                 } else {
                     inputBar
+                        .zIndex(20)
                 }
             }
+            .clipped()
             .ignoresSafeArea(.container, edges: .bottom)
             .coordinateSpace(name: "chatRoot")
             .onGeometryChange(for: CGSize.self) { proxy in
@@ -391,6 +392,38 @@ public struct ChatView: View {
                 expandedComposerOverlay
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                     .zIndex(420)
+            }
+
+            if showAttachmentSheet {
+                ChatAttachmentGlassPopover(
+                    isPresented: $showAttachmentSheet,
+                    bottomOffset: isInputExpanded ? max(chatBottomPadding + 56, 72) : max(chatBottomPadding + 58, 66),
+                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
+                    onPhotosPicked: { images in handlePickedImages(images) },
+                    onOpenAudioRecorder: {
+                        isInputFocused = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { handleAudioRecordAction() }
+                    },
+                    onOpenCamera: {
+                        isInputFocused = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleCameraAction() }
+                    },
+                    onOpenDocumentScanner: {
+                        isInputFocused = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleDocumentScannerAction() }
+                    },
+                    onOpenContextMention: {
+                        viewModel.openMentionPicker(manual: true)
+                    },
+                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
+                )
+                .transition(
+                    .asymmetric(
+                        insertion: .scale(scale: 0.86, anchor: .bottomLeading).combined(with: .opacity),
+                        removal: .scale(scale: 0.90, anchor: .bottomLeading).combined(with: .opacity)
+                    )
+                )
+                .zIndex(480)
             }
 
             if let toastText = copyToastMessage {
@@ -762,23 +795,6 @@ public struct ChatView: View {
     @ViewBuilder
     private func applyPrimarySheets<Content: View>(_ content: Content) -> some View {
         content
-            .sheet(isPresented: $showAttachmentSheet) {
-                AttachmentPickerSheet(
-                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
-                    onPhotosPicked: { images in handlePickedImages(images) },
-                    onOpenAudioRecorder: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
-                    },
-                    onOpenCamera: {
-                        // Wait for the sheet to finish dismissing before presenting the camera.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleCameraAction() }
-                    },
-                    onOpenDocumentScanner: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
-                    },
-                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
-                )
-            }
             .alert("无法添加文件", isPresented: isAttachmentNoticePresented) {
                 Button("好", role: .cancel) {}
             } message: {

@@ -231,7 +231,7 @@ struct AIAssistSettingsView: View {
                             .foregroundColor(.secondary)
                     }
                 }
-                .disabled(settings.isDemoMode || !manager.isAvailable)
+                .disabled(settings.isDemoMode || !manager.isNextPromptAvailable)
             }
 
             // MARK: - 3. 压缩后上下文回灌 (Post-Compact Rehydration)
@@ -260,16 +260,16 @@ struct AIAssistSettingsView: View {
                 .disabled(settings.isDemoMode)
             }
 
-            // MARK: - 4. 推理通道（单一入口收纳至二级页，默认零表单噪音）
+            // MARK: - 4. 推理通道（翻译与提示词建议可独立选型）
             Section(
                 header: Text(String(localized: "推理通道")),
                 footer: Text(mainEngineFooterText)
             ) {
                 NavigationLink {
-                    AIAssistEngineSettingsView()
+                    AIAssistEngineSettingsView(target: .translation)
                 } label: {
                     HStack(spacing: 8) {
-                        Text(String(localized: "推理引擎与 API 来源"))
+                        Text(String(localized: "翻译推理通道"))
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
                             .layoutPriority(1)
@@ -277,6 +277,23 @@ struct AIAssistSettingsView: View {
                         Text(manager.engineSummaryLabel)
                             .font(.subheadline)
                             .foregroundColor(manager.usingCustomEngine ? .indigo : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                    }
+                }
+
+                NavigationLink {
+                    AIAssistEngineSettingsView(target: .nextPrompt)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "提示词建议通道"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(manager.nextPromptEngineSummaryLabel)
+                            .font(.subheadline)
+                            .foregroundColor((!manager.prefs.nextPromptFollowsTranslation && manager.nextPromptUsingCustomEngine) ? .indigo : .secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
                     }
@@ -338,9 +355,12 @@ struct AIAssistSettingsView: View {
 // MARK: - 二级子页：推理通道与自有 API Key 配置
 
 struct AIAssistEngineSettingsView: View {
+    var target: AIAssistChannelTarget = .translation
+
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
 
+    @State private var followTranslationChannel: Bool = false
     @State private var selectedEngineMode: AIAssistEngineMode = .builtin
     @State private var draftApiKey: String = ""
     @State private var draftBaseURL: String = ""
@@ -348,6 +368,10 @@ struct AIAssistEngineSettingsView: View {
     @State private var revealApiKey: Bool = false
     @State private var hasSyncedDraftFromServer: Bool = false
     @State private var showRemoteModelSheet: Bool = false
+
+    private var isNextPromptTarget: Bool {
+        target == .nextPrompt
+    }
 
     private var activeProviderSpec: AIAssistProviderSpec? {
         manager.providerSpec(for: selectedEngineMode)
@@ -389,10 +413,17 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var selectedProviderTitle: String {
+        if isNextPromptTarget && followTranslationChannel {
+            return String(localized: "跟随翻译通道")
+        }
         if let spec = activeProviderSpec {
             return localizedProviderTitle(for: spec)
         }
         return selectedEngineMode.displayTitle
+    }
+
+    private var activeEffectiveModelText: String {
+        isNextPromptTarget ? manager.nextPromptModelName : manager.modelName
     }
 
     var body: some View {
@@ -408,13 +439,26 @@ struct AIAssistEngineSettingsView: View {
                         .layoutPriority(1)
                     Spacer(minLength: 8)
                     Menu {
+                        if isNextPromptTarget {
+                            let inheritTitle = String(localized: "跟随翻译通道")
+                            Button {
+                                followTranslationChannel = true
+                            } label: {
+                                if followTranslationChannel {
+                                    Label(inheritTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(inheritTitle)
+                                }
+                            }
+                        }
                         ForEach(manager.availableProviders) { spec in
                             let mode = AIAssistEngineMode.from(spec.id)
                             let title = localizedProviderTitle(for: spec)
                             Button {
+                                followTranslationChannel = false
                                 selectedEngineMode = mode
                             } label: {
-                                if selectedEngineMode == mode {
+                                if !followTranslationChannel && selectedEngineMode == mode {
                                     Label(title, systemImage: "checkmark")
                                 } else {
                                     Text(title)
@@ -445,13 +489,29 @@ struct AIAssistEngineSettingsView: View {
                         return
                     }
                     let newSpec = manager.providerSpec(for: newMode)
-                    if manager.prefs.resolvedEngineMode == newMode {
-                        draftBaseURL = manager.prefs.customBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
-                        draftModel = manager.prefs.customModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
+                    if isNextPromptTarget {
+                        if !manager.prefs.nextPromptFollowsTranslation && manager.prefs.resolvedNextPromptEngineMode == newMode {
+                            draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
+                            draftModel = manager.prefs.nextPromptCustomModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
+                        } else {
+                            draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
+                            draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                        }
                     } else {
-                        draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
-                        draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                        if manager.prefs.resolvedEngineMode == newMode {
+                            draftBaseURL = manager.prefs.customBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
+                            draftModel = manager.prefs.customModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
+                        } else {
+                            draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
+                            draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                        }
                     }
+                }
+                .onChange(of: followTranslationChannel) { _, _ in
+                    guard hasSyncedDraftFromServer else { return }
+                    manager.clearTestFeedback()
+                    manager.clearRemoteModels()
+                    draftApiKey = ""
                 }
 
                 HStack(spacing: 8) {
@@ -459,7 +519,7 @@ struct AIAssistEngineSettingsView: View {
                         .lineLimit(1)
                         .layoutPriority(1)
                     Spacer(minLength: 8)
-                    Text(manager.modelName)
+                    Text(activeEffectiveModelText)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -467,11 +527,13 @@ struct AIAssistEngineSettingsView: View {
                         .multilineTextAlignment(.trailing)
                 }
 
-                if selectedEngineMode == .builtin && manager.prefs.resolvedEngineMode != .builtin {
+                if isNextPromptTarget && followTranslationChannel && !manager.prefs.nextPromptFollowsTranslation {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         Task {
                             await manager.updateCustomEngine(
+                                target: .nextPrompt,
+                                followTranslation: true,
                                 mode: .builtin,
                                 baseURL: "",
                                 model: "",
@@ -480,7 +542,30 @@ struct AIAssistEngineSettingsView: View {
                             )
                         }
                     } label: {
-                        Text(String(localized: "切换回内置通道"))
+                        Text(String(localized: "保存为跟随翻译通道"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                    .disabled(settings.isDemoMode)
+                } else if !followTranslationChannel && selectedEngineMode == .builtin && (isNextPromptTarget ? (manager.prefs.nextPromptFollowsTranslation || manager.prefs.resolvedNextPromptEngineMode != .builtin) : (manager.prefs.resolvedEngineMode != .builtin)) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task {
+                            await manager.updateCustomEngine(
+                                target: target,
+                                followTranslation: false,
+                                mode: .builtin,
+                                baseURL: "",
+                                model: "",
+                                newApiKey: nil,
+                                testConnection: false
+                            )
+                        }
+                    } label: {
+                        Text(String(localized: "切换为 Antigravity 内置通道"))
                             .font(.system(size: 14, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
@@ -491,7 +576,7 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
 
-            if selectedEngineMode != .builtin {
+            if !followTranslationChannel && selectedEngineMode != .builtin {
                 if !gatewayEndpointPresets.isEmpty {
                     Section(header: Text(String(localized: "网关下发的服务商预设"))) {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -543,6 +628,8 @@ struct AIAssistEngineSettingsView: View {
                                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                         Task {
                                             await manager.updateCustomEngine(
+                                                target: target,
+                                                followTranslation: false,
                                                 mode: selectedEngineMode,
                                                 baseURL: draftBaseURL,
                                                 model: draftModel,
@@ -769,7 +856,7 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
         }
-        .navigationTitle(String(localized: "推理通道"))
+        .navigationTitle(isNextPromptTarget ? String(localized: "提示词建议通道") : String(localized: "翻译推理通道"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showRemoteModelSheet) {
             AIAssistRemoteModelPickerSheet(
@@ -837,16 +924,33 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private func syncDraftFieldsFromManager() {
-        selectedEngineMode = manager.prefs.resolvedEngineMode
-        let spec = manager.providerSpec(for: selectedEngineMode)
-        draftBaseURL = manager.prefs.customBaseUrl ?? ""
-        draftModel = manager.prefs.customModel ?? ""
-        if selectedEngineMode != .builtin {
-            if draftBaseURL.isEmpty {
-                draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+        if isNextPromptTarget {
+            followTranslationChannel = manager.prefs.nextPromptFollowsTranslation
+            selectedEngineMode = followTranslationChannel ? .builtin : manager.prefs.resolvedNextPromptEngineMode
+            let spec = manager.providerSpec(for: selectedEngineMode)
+            draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? ""
+            draftModel = manager.prefs.nextPromptCustomModel ?? ""
+            if !followTranslationChannel && selectedEngineMode != .builtin {
+                if draftBaseURL.isEmpty {
+                    draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+                }
+                if draftModel.isEmpty {
+                    draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+                }
             }
-            if draftModel.isEmpty {
-                draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+        } else {
+            followTranslationChannel = false
+            selectedEngineMode = manager.prefs.resolvedEngineMode
+            let spec = manager.providerSpec(for: selectedEngineMode)
+            draftBaseURL = manager.prefs.customBaseUrl ?? ""
+            draftModel = manager.prefs.customModel ?? ""
+            if selectedEngineMode != .builtin {
+                if draftBaseURL.isEmpty {
+                    draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+                }
+                if draftModel.isEmpty {
+                    draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+                }
             }
         }
         hasSyncedDraftFromServer = true
@@ -857,6 +961,8 @@ struct AIAssistEngineSettingsView: View {
         let keyParam: String? = trimmedNewKey.isEmpty ? nil : trimmedNewKey
         Task {
             await manager.updateCustomEngine(
+                target: target,
+                followTranslation: isNextPromptTarget && followTranslationChannel,
                 mode: selectedEngineMode,
                 baseURL: draftBaseURL,
                 model: draftModel,
