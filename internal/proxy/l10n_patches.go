@@ -109,8 +109,9 @@ var l10nExactPatches = []staticReplacement{
 	{old: []byte(`files:["file","files"],folders:["folder","folders"],edits:["file","files"],searches:["search","searches"],terminal:["command","commands"],tasks:["task","tasks"],web:["page","pages"],browser:["browser","browsers"],images:["image","images"],actions:["action","actions"],artifacts:["artifact","artifacts"]`),
 		new: []byte(`files:["个文件","个文件"],folders:["个文件夹","个文件夹"],edits:["个文件","个文件"],searches:["次搜索","次搜索"],terminal:["条命令","条命令"],tasks:["个任务","个任务"],web:["个网页","个网页"],browser:["个浏览器","个浏览器"],images:["张图片","张图片"],actions:["个操作","个操作"],artifacts:["个产物","个产物"]`)},
 	{old: []byte(`===1?"command":"commands"`), new: []byte(`===1?"条命令":"条命令"`)},
-	// reasoning-effort suffix next to model names ("Gemini 3.8 Flash High")
-	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"极高"}`)},
+	// reasoning-effort suffix next to model names ("Gemini 4 Carbon High" / "Extra")
+	{old: []byte(`{low:"Low",medium:"Medium",high:"High",xhigh:"Extra",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",xhigh:"极高",max:"最高"}`)},
+	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"最高"}`)},
 	// conversation & artifact width toggle groups (legacy + v2.36 with "Fill")
 	{old: []byte(`return"Narrow";case 3:return"Wide";case 4:return"Fill";default:return"Default"`), new: []byte(`return"窄";case 3:return"宽";case 4:return"铺满";default:return"默认"`)},
 	{old: []byte(`return"Narrow";case 3:return"Wide";default:return"Default"`), new: []byte(`return"窄";case 3:return"宽";default:return"默认"`)},
@@ -138,7 +139,16 @@ var l10nExactPatches = []staticReplacement{
 	// Project settings Folders / breakdown / local permissions Auto & built-in tool step verbs
 	{old: []byte(`title:Ba?"Resources":"Folders"`), new: []byte(`title:Ba?"资源":"文件夹"`)},
 	{old: []byte(`Ba?"No resources added yet.":"No folders added yet."`), new: []byte(`Ba?"暂未添加资源。":"暂未添加文件夹。"`)},
-	{old: []byte(`auto:{label:"Auto",`), new: []byte(`auto:{label:"智能自动 (Auto)",`)},
+	{old: []byte(`auto:{label:"Auto",`), new: []byte(`auto:{label:"智能自动",`)},
+	{old: []byte(`{needsAttention:"Needs attention",running:"Working",done:"Completed",killed:"Cancelled"}`), new: []byte(`{needsAttention:"需要关注",running:"运行中",done:"已完成",killed:"已终止"}`)},
+	{old: []byte(`"Hide earlier steps"`), new: []byte(`"收起较早步骤"`)},
+	{old: []byte(`"Show 1 earlier step"`), new: []byte(`"显示 1 个较早步骤"`)},
+	{old: []byte(`"Browser steps"`), new: []byte(`"浏览器步骤"`)},
+	{old: []byte(`:"Browser Use"`), new: []byte(`:"浏览器操作"`)},
+	{old: []byte(`"Using browser \u00b7 Thinking\u2026"`), new: []byte(`"正在使用浏览器 · 思考中…"` )},
+	{old: []byte(`:"Using browser"`), new: []byte(`:"正在使用浏览器"`)},
+	{old: []byte(`(R="Thinking\u2026")`), new: []byte(`(R="思考中…")`)},
+	{old: []byte(`thinkingLabel:"Thinking\u2026"`), new: []byte(`thinkingLabel:"思考中…"`)},
 	{old: []byte(`prefix:"Analyzed"`), new: []byte(`prefix:"已分析"`)},
 	{old: []byte(`prefix:k?"Analyzing":"Analyzed"`), new: []byte(`prefix:k?"正在分析":"已分析"`)},
 	{old: []byte(`prefix:"Run"`), new: []byte(`prefix:"运行"`)},
@@ -208,10 +218,50 @@ var l10nPatches = []l10nPatch{
 	},
 	// sidebar main section header ("Projects" / "Conversations") without touching route or screen ids
 	rx(`?"Workspaces":"Projects"`, `(\?"Workspaces":)"Projects"(,[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+==="none"\|\|[a-zA-Z0-9_$]+==="status"\|\|[a-zA-Z0-9_$]+==="location"\?)"Conversations"`, `${1}"项目"${2}"会话"`),
-	// "${n} files changed"
+	// "${n} files changed" & v2.36 step/task/tool/subagent dynamic templates
 	rx(`"file":"files"} changed`, `(\$\{\w+\}) \$\{\w+===1\?"file":"files"\} changed`, `${1} 个文件已更改`),
-	// "Thinking for 5s" (JSX children)
+	rx(`steps`+"`", "`\\$\\{(\\w+)\\}/\\$\\{(\\w+)\\} steps`", "`$${${1}}/$${${2}} 步`"),
+	rx(` failed`+"`", "`\\$\\{(\\w+)\\} failed`", "`$${${1}} 失败`"),
+	rx(` skipped`+"`", "`\\$\\{(\\w+)\\} skipped`", "`$${${1}} 已跳过`"),
+	rx(` running`+"`", "`\\$\\{(\\w+)\\} task\\$\\{\\w+===1\\?\"\":\"s\"\\} running`", "`$${${1}} 个任务运行中`"),
+	rx(`subagents/tasks`, "`\\$\\{(\\w+)\\} \\$\\{[^}]+\\} running`", "`$${${1}} 个子智能体/任务运行中`"),
+	rx(`With Changes`, "`\\$\\{(\\w+)\\} File\\$\\{\\w+===1\\?\"\":\"s\"\\} With Changes`", "`$${${1}} 个文件有更改`"),
+	rx(`more subagent`, "`Show \\$\\{([^}]+)\\} more subagent\\$\\{[^}]+\\}`", "`展开另外 $${${1}} 个子智能体`"),
+	rx(`earlier steps`, "`Show \\$\\{(\\w+)\\} earlier steps`", "`显示较早的 $${${1}} 个步骤`"),
+	rx(`browser steps`, "`\\$\\{(\\w+)\\} browser steps`", "`$${${1}} 个浏览器步骤`"),
+	rx(` enabled`+"`", "`\\$\\{([^}]+)\\} tool\\$\\{[^}]+\\} enabled`", "`已启用 $${${1}} 个工具`"),
+	rx(` disabled`+"`", "`\\$\\{([^}]+)\\} tool\\$\\{[^}]+\\} disabled`", "`已禁用 $${${1}} 个工具`"),
+	rx(`Side Question`, "`\\$\\{(\\w+)\\} Side Question\\$\\{\\w+===1\\?\"\":\"s\"\\}`", "`$${${1}} 个旁路快问`"),
+	rx(`Help \u00b7`, "`\\$\\{(\\w+)\\} Help \\\\u00b7 \\$\\{(\\w+)\\} Side Question\\$\\{\\w+===1\\?\"\":\"s\"\\}`", "`$${${1}} 项帮助 · $${${2}} 个旁路快问`"),
+	// "Thinking for 5s" (JSX children) & v2.36 live status templates
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1},"秒"`),
+	tpl("Thinking ({}s)\\u2026", "思考中 ({1}秒)…"),
+	tpl("Still thinking, {} seconds", "仍在思考，已用时 {1} 秒"),
+	tpl("Working \\u00b7 {}s", "工作中 · {1}秒"),
+	tpl("Using browser \\u00b7 {} ({}s)", "正在使用浏览器 · {1} ({2}秒)"),
+	tpl("Using browser ({}s)", "正在使用浏览器 ({1}秒)"),
+	tpl("Using browser \\u00b7 {}", "正在使用浏览器 · {1}"),
+	tpl("Step {} of {}", "第 {1} / {2} 步"),
+	tpl("{} of {} steps done", "已完成 {1} / {2} 步"),
+	tpl("Turn {} of {}", "第 {1} / {2} 轮"),
+	tpl("Turn {}", "第 {1} 轮"),
+	tpl("Open Subagent: {}", "打开子智能体：{1}"),
+	tpl("Open {} skill", "打开 {1} 技能"),
+	tpl("Run {} now", "立即运行 {1}"),
+	tpl("Maximum {} attachments reached", "已达附件数量上限（最多 {1} 个）"),
+	tpl("{} waiting on you", "{1} 等待您处理"),
+	tpl("{} needing your input", "{1} 需要您输入"),
+	tpl("{} background tasks", "{1} 个后台任务"),
+	tpl("{} subagents", "{1} 个子智能体"),
+	tpl("{} active conversations", "{1} 个活跃会话"),
+	tpl("{} archived conversations", "{1} 个已归档会话"),
+	tpl("{} MCP servers failed to start", "{1} 个 MCP 服务启动失败"),
+	tpl("Uploading {}\\u2026", "正在上传 {1}…"),
+	tpl("Upload failed for {}", "{1} 上传失败"),
+	tpl("Connecting to {}\\u2026", "正在连接 {1}…"),
+	tpl("Connected to {}", "已连接到 {1}"),
+	tpl("Your quota for {} has been reached.", "您的 {1} 配额已用尽。"),
+	tpl("Your quota for {} resets {}.", "您的 {1} 配额将于 {2} 重置。"),
 
 	tpl("Your plan: {}", "当前套餐：{1}"),
 	tpl("Available AI credits: {}", "可用 AI 点数：{1}"),
@@ -331,6 +381,8 @@ var l10nPatches = []l10nPatch{
 	tpl("Select at most {} items", "最多选择 {1} 项"),
 	tpl("Receive product updates, tips, and promotions from Google {} via email.", "通过电子邮件接收来自 {1} 的产品更新速递、使用技巧与官方资讯。"),
 	tpl("When toggled on, {} collects usage data to help Google enhance performance and features.", "开启后，{1} 将收集匿名使用诊断数据，以帮助提升系统性能与体验。"),
+	// Prefer localized S8b effort labels ("低"/"中"/"高"/"极高"/"最高") over server-sent English thinkingDisplayName ("High"/"Extra")
+	rx(`.thinkingDisplayName||`, `(\w+)\.thinkingDisplayName\|\|\(Object\.hasOwn\((\w+),(\w+)\)\?(\w+)\[(\w+)\]:void 0\)`, `(Object.hasOwn(${2},${3})?${4}[${5}]:void 0)||${1}.thinkingDisplayName`),
 }
 
 func applyL10nPatches(data []byte) []byte {

@@ -9,6 +9,7 @@ public struct SubagentsCardView: View {
 
     @State private var isExpanded: Bool = true
     @State private var pendingStop: SubagentItem? = nil
+    @State private var translatedTexts: [String: String] = [:]
 
     public init(
         items: [SubagentItem],
@@ -37,7 +38,7 @@ public struct SubagentsCardView: View {
                                     .font(.system(size: 13))
                                     .foregroundColor(.secondary)
                             }
-                            Text(single.displayName)
+                            Text(resolvedDisplayName(for: single))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.primary)
                                 .lineLimit(1)
@@ -114,10 +115,58 @@ public struct SubagentsCardView: View {
             titleVisibility: .visible,
             presenting: pendingStop
         ) { item in
-            Button("关停「\(item.displayName)」", role: .destructive) { onStop(item) }
+            Button("关停「\(resolvedDisplayName(for: item))」", role: .destructive) { onStop(item) }
             Button("取消", role: .cancel) {}
         } message: { _ in
             Text("它正在进行的工作会被中断，已完成的内容会保留。")
+        }
+        .task(id: "\(items.map { "\($0.id):\($0.displayName):\($0.prompt ?? "")" }.joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            let assist = AIAssistManager.shared
+            guard assist.isAnyContentTranslateActive else { return }
+            var reqItems: [(id: String, kind: String, text: String)] = []
+            for item in items {
+                if AIAssistManager.needsStepDetailTranslation(item.displayName) {
+                    reqItems.append((id: "n:\(item.id)", kind: "subagent", text: item.displayName))
+                }
+                if let p = item.prompt, !p.isEmpty, AIAssistManager.needsStepDetailTranslation(p) {
+                    reqItems.append((id: "p:\(item.id)", kind: "subagent", text: p))
+                }
+            }
+            guard !reqItems.isEmpty else { return }
+            let map = await assist.translateStepDetailsOnDemand(
+                items: reqItems,
+                sourceModule: "ios.subagents_card",
+                allowAnyContentGate: true
+            )
+            for (k, v) in map {
+                translatedTexts[k] = v
+            }
+        }
+    }
+
+    private func resolvedDisplayName(for item: SubagentItem) -> String {
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.displayName }
+        return translatedTexts["n:\(item.id)"]
+            ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: item.displayName)
+            ?? item.displayName
+    }
+
+    private func resolvedPrompt(for item: SubagentItem) -> String? {
+        guard let p = item.prompt, !p.isEmpty else { return nil }
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return p }
+        return translatedTexts["p:\(item.id)"]
+            ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: p)
+            ?? p
+    }
+
+    private static func localizedTypeBadge(_ raw: String) -> String {
+        guard AppUILanguage.current != .en else { return raw }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "browser": return AppUILanguage.current == .ja ? "ブラウザ" : "浏览器"
+        case "research": return AppUILanguage.current == .ja ? "調査" : "调研"
+        case "self": return AppUILanguage.current == .ja ? "汎用" : "通用"
+        case "image-generator", "image_generator": return AppUILanguage.current == .ja ? "画像生成" : "图像"
+        default: return raw
         }
     }
 
@@ -160,12 +209,12 @@ public struct SubagentsCardView: View {
                 Circle()
                     .fill(item.isRunning ? Color.green : Color.secondary.opacity(0.5))
                     .frame(width: 7, height: 7)
-                Text(item.displayName)
+                Text(resolvedDisplayName(for: item))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(item.isGone ? .secondary : .primary)
                     .lineLimit(1)
                 if let t = item.typeName, !t.isEmpty, t != item.displayName {
-                    Text(t)
+                    Text(Self.localizedTypeBadge(t))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 6)
@@ -184,7 +233,7 @@ public struct SubagentsCardView: View {
             }
             .font(.system(size: 11))
             .foregroundColor(.secondary)
-            if let p = item.prompt, !p.isEmpty {
+            if let p = resolvedPrompt(for: item), !p.isEmpty {
                 Text(p)
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)

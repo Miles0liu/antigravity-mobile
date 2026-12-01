@@ -274,24 +274,42 @@
     return l === "en" || l.startsWith("en-");
   }
 
+  const RE_GLUE_WORDS = /\b(?:the|and|for|with|from|into|that|this|when|while|after|before|should|would|could|have|has|had|been|being|are|was|were|will|check|verify|update|fix|build|test|read|write|create|delete|remove|add|run|running|waiting|completed|failed|analyzing|inspecting|searching|loading|fetching|generating|configuring|deploying|refactoring|implementing|comprehensive|summary|guide|report|plan)\b/i;
+
+  function stripNonProseTokens(raw) {
+    return String(raw || "")
+      .replace(/`[^`]*`/g, " ")
+      .replace(/\]\((?:https?:|file:|\/)[^)\s]*\)/gi, "]")
+      .replace(/\b(?:https?|file):\/\/[^\s<>)"']+/gi, " ")
+      .replace(/(?:^|[\s(])(?:\/[\w.+\-]+){2,}/g, " ")
+      .replace(/\b[\w.+\-]+\.(?:tsx?|jsx?|go|swift|py|rs|md|json|ya?ml|css|scss|html|sh|sql|proto|pb|xcstrings|toml|lock|mjs|cjs|vue|svelte|kt|java|c|cpp|h|hpp)\b/gi, " ")
+      .replace(/\b(?:[a-z]+[A-Z]\w*|\w+_\w+)\b/g, " ")
+      .trim();
+  }
+
   function needsTranslation(raw, targetLang) {
     const t = String(raw || "").trim();
     if (!t || t.length < 4 || t.length > 2400) return false;
     if (isEnglishTarget(targetLang)) return false;
     if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) return false;
-    if (!t.includes(" ") && (t.startsWith("/") || t.includes("/Users/") || t.includes("C:\\"))) return false;
+    if (!t.includes(" ") && (t.startsWith("/") || t.includes("/Users/") || t.includes("C:\\") || /[._/:\\]/.test(t))) return false;
+
+    const prose = stripNonProseTokens(t);
+    if (!prose) return false;
 
     let han = 0, kana = 0, latin = 0;
-    for (let i = 0; i < t.length; i++) {
-      const c = t.charCodeAt(i);
+    for (let i = 0; i < prose.length; i++) {
+      const c = prose.charCodeAt(i);
       if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) han++;
       else if (c >= 0x3040 && c <= 0x30ff) kana++;
       else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
     }
     const base = String(targetLang || "").toLowerCase().split("-")[0];
     if (base === "zh") {
+      if (kana >= 2) return true;
       if (han > 0 && han * 3 >= (han + latin)) return false;
-      return latin >= 4 || kana >= 2;
+      if (han >= 2 && !RE_GLUE_WORDS.test(prose)) return false;
+      return latin >= 4;
     }
     if (base === "ja") {
       if (kana >= 2 && (kana + han) * 3 >= (kana + han + latin)) return false;
@@ -911,7 +929,59 @@
           }
         }
       });
+
+      // 5. Artifact cards, browser subagent steps, and English agent reply prose blocks near viewport
+      const anyContentOn = !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.titleTranslateEnabled);
+      if (anyContentOn) {
+        root.querySelectorAll('[data-testid="bubble-artifact-card"], [data-testid="artifact-card"]').forEach((card) => {
+          if (!isElementNearViewport(card)) return;
+          collectLeafTextNodes(card).forEach((tn) => {
+            queueInlineTextNode(tn, "desktop.artifact_card", "artifact");
+          });
+        });
+
+        root.querySelectorAll('[data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="subagent-node"]').forEach((node) => {
+          if (!isElementNearViewport(node)) return;
+          collectLeafTextNodes(node).forEach((tn) => {
+            queueInlineTextNode(tn, "desktop.subagent_step", "subagent");
+          });
+        });
+
+        // Translate sealed English agent reply prose blocks (skipping code blocks & actively streaming tail bubble)
+        const allBubbles = Array.from(root.querySelectorAll('[data-testid="agent-message-bubble"]'));
+        const hasActiveTurnSpinner = !!root.querySelector('[data-testid="ephemeral-tool-status"], [data-testid="tool-group-elapsed"]');
+        allBubbles.forEach((bubble, bIdx) => {
+          if (!isElementNearViewport(bubble)) return;
+          const isActivelyStreamingTail = hasActiveTurnSpinner && bIdx === allBubbles.length - 1 && !bubble.nextElementSibling;
+          if (isActivelyStreamingTail) return;
+          bubble.querySelectorAll("p, li, h1, h2, h3, h4, blockquote, td, th").forEach((blk) => {
+            if (blk.closest('pre, code, [data-testid="bubble-artifact-card"], [data-testid="artifact-card"]')) return;
+            collectLeafTextNodes(blk).forEach((tn) => {
+              queueInlineTextNode(tn, "desktop.agent_reply", "prose");
+            });
+          });
+        });
+      }
     });
+
+    // 6. Top-right Overview panel: subagents, deliverables, goals, and background task labels (skipping shell commands)
+    const anyOverviewOn = !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.titleTranslateEnabled);
+    if (anyOverviewOn) {
+      const ov = document.querySelector('[data-testid="overview-panel"], [data-testid="overview-panel-host"]');
+      if (ov && isElementNearViewport(ov)) {
+        ov.querySelectorAll('[data-testid="subagent-node"], [data-testid="doc-row-title"], [data-testid="overview-goals-body"]').forEach((el) => {
+          collectLeafTextNodes(el).forEach((tn) => {
+            queueInlineTextNode(tn, "desktop.overview", "title");
+          });
+        });
+        ov.querySelectorAll('[data-testid="running-items-tasks"]').forEach((el) => {
+          collectLeafTextNodes(el).forEach((tn) => {
+            if (tn.parentElement && tn.parentElement.closest('[data-testid="background-task-command"]')) return;
+            queueInlineTextNode(tn, "desktop.overview_tasks", "task");
+          });
+        });
+      }
+    }
   }
 
   // ---- Desktop Sidebar Footer Widgets (Quota Card + Dedicated AI Translate Row) & Modal UI ----

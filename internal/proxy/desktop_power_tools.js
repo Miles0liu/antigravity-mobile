@@ -54,7 +54,12 @@
     estCost: "Est. API Value",
     composition: "Context Composition",
     topSteps: "Highest Token Steps",
-    compactBtn: "Insert /compact to compress context",
+    compactBtn: "Compact Context Now (/compact)",
+    compactSending: "Starting /compact...",
+    compactSentTitle: "Compacting Context",
+    compactSentBody: "Triggered /compact for this conversation.",
+    compactFailBody: "Failed to trigger /compact. Please try again.",
+    ctxLoadingTip: "Loading context usage...",
     cockpitTitle: "Accounts, Quotas & Token Analytics",
     tabAccounts: "Accounts & Quotas",
     tabTokens: "Token History & ROI",
@@ -119,7 +124,12 @@
     estCost: "API 換算価値",
     composition: "コンテキスト内訳",
     topSteps: "消費上位ステップ",
-    compactBtn: "/compact を入力して圧縮",
+    compactBtn: "今すぐコンテキストを圧縮 (/compact)",
+    compactSending: "圧縮を開始中...",
+    compactSentTitle: "コンテキスト圧縮を開始",
+    compactSentBody: "この会話で /compact を実行しました。",
+    compactFailBody: "/compact の開始に失敗しました。もう一度お試しください。",
+    ctxLoadingTip: "トークン使用量を読み込み中...",
     cockpitTitle: "アカウント残枠・トークン統計",
     tabAccounts: "アカウントと残枠",
     tabTokens: "トークン履歴 & ROI",
@@ -184,7 +194,12 @@
     estCost: "折算 API 價值",
     composition: "上下文構成",
     topSteps: "高消耗步驟 Top 3",
-    compactBtn: "填入 /compact 壓縮上下文",
+    compactBtn: "立即壓縮上下文 (/compact)",
+    compactSending: "正在發起壓縮...",
+    compactSentTitle: "已發起上下文壓縮",
+    compactSentBody: "正在對目前對話執行 /compact 壓縮。",
+    compactFailBody: "發起壓縮失敗，請稍後重試。",
+    ctxLoadingTip: "正在載入上下文與 Token 用量...",
     cockpitTitle: "多帳號額度與 Token 統計",
     tabAccounts: "多帳號配額與切號",
     tabTokens: "Token 歷史與價值",
@@ -249,7 +264,12 @@
     estCost: "折算 API 价值",
     composition: "上下文构成",
     topSteps: "高消耗步骤 Top 3",
-    compactBtn: "填入 /compact 压缩上下文",
+    compactBtn: "立即压缩上下文 (/compact)",
+    compactSending: "正在发起压缩...",
+    compactSentTitle: "已发起上下文压缩",
+    compactSentBody: "正在对当前对话执行 /compact 压缩。",
+    compactFailBody: "发起压缩失败，请稍后重试。",
+    ctxLoadingTip: "正在加载上下文与 Token 用量...",
     cockpitTitle: "多账号配额与 Token 统计",
     tabAccounts: "多账号配额与切号",
     tabTokens: "Token 历史与价值",
@@ -424,11 +444,17 @@
         flex: 0 0 auto;
       }
 
-      /* Composer footer context indicator — matches native agy-composer-footer controls */
+      /* Composer footer context indicator — matches native agy-composer-footer controls with zero layout shift */
+      @keyframes mgyCtxPulse {
+        0%, 100% { opacity: 0.34; }
+        50% { opacity: 0.72; }
+      }
       #mgy-composer-ctx-btn {
         display: none;
         align-items: center;
+        justify-content: center;
         gap: 5px;
+        min-width: 82px;
         height: 26px;
         padding: 0 7px;
         margin-right: 2px;
@@ -444,6 +470,26 @@
         white-space: nowrap;
         user-select: none;
         transition: background-color 120ms ease, color 120ms ease;
+      }
+      #mgy-composer-ctx-btn.mgy-ctx-loading {
+        cursor: default;
+        pointer-events: none;
+      }
+      .mgy-ctx-skel-ring {
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        border: 1.75px solid var(--muted-foreground, #5a5a5a);
+        flex: 0 0 auto;
+        animation: mgyCtxPulse 1.35s ease-in-out infinite;
+      }
+      .mgy-ctx-skel-bar {
+        width: 48px;
+        height: 9px;
+        border-radius: 4px;
+        background: var(--secondary, #2c2c2c);
+        flex: 0 0 auto;
+        animation: mgyCtxPulse 1.35s ease-in-out infinite;
       }
       #mgy-composer-ctx-btn:hover,
       #mgy-composer-ctx-btn.active {
@@ -662,15 +708,52 @@
     document.head.appendChild(st);
   }
 
-  // ---- Lexical Composer Helpers ----
+  // ---- Lexical Composer & Direct Cascade Message Helpers ----
 
   function findComposerEditor() {
-    const comp = document.querySelector('[data-testid="chat-composer"]');
+    const comp =
+      document.getElementById("antigravity.agentSidePanelInputBox") ||
+      document.querySelector('[data-testid="agent-input-box"]') ||
+      document.querySelector('[data-testid="chat-composer"]');
     if (!comp) return null;
     return comp.querySelector('[contenteditable="true"]');
   }
 
+  async function sendCascadeDirectText(cascadeId, text) {
+    if (!cascadeId || !text) return false;
+    const msgId = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : ("mgy-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10));
+    try {
+      const res = await fetch("/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "Connect-Protocol-Version": "1",
+          "X-Client-Message-Id": msgId
+        },
+        body: JSON.stringify({
+          cascadeId: cascadeId,
+          items: [{ text: text }]
+        })
+      });
+      return res.ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function fillComposerText(text, autoSend) {
+    const cid = getActiveCascadeId();
+    if (autoSend && cid) {
+      sendCascadeDirectText(cid, text).then((ok) => {
+        if (ok) {
+          setTimeout(() => fetchActiveSessionMeta(true), 350);
+        }
+      });
+      return true;
+    }
     const editor = findComposerEditor();
     if (!editor) return false;
     editor.focus();
@@ -700,7 +783,9 @@
 
     if (autoSend) {
       setTimeout(() => {
-        const sendBtn = document.querySelector('[data-testid="chat-composer-send"]');
+        const sendBtn =
+          document.querySelector('[data-testid="chat-composer-send"]') ||
+          document.querySelector('[data-testid="chat-composer-send-wrapper"] button');
         if (sendBtn && !sendBtn.disabled) {
           sendBtn.click();
         }
@@ -713,6 +798,7 @@
 
   const sessionState = {
     cascadeId: "",
+    loadedForCid: "",
     status: "",
     title: "",
     turnOutline: [],
@@ -741,6 +827,7 @@
     if (!cid) {
       if (sessionState.cascadeId) {
         sessionState.cascadeId = "";
+        sessionState.loadedForCid = "";
         sessionState.turnOutline = [];
         sessionState.contextMeter = null;
         sessionState.suggestedResponses = [];
@@ -753,6 +840,7 @@
     const switched = cid !== sessionState.cascadeId;
     if (switched) {
       sessionState.cascadeId = cid;
+      sessionState.loadedForCid = "";
       sessionState.turnOutline = [];
       sessionState.chapters = null;
       sessionState.chaptersForKey = "";
@@ -776,13 +864,22 @@
         headers: headers
       });
       if (res.status === 304) {
+        sessionState.loadedForCid = cid;
         sessionState.lastFetchedAt = Date.now();
+        renderComposerContextButton();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (getActiveCascadeId() === cid) {
+          sessionState.loadedForCid = cid;
+          renderComposerContextButton();
+        }
+        return;
+      }
       const et = res.headers.get("ETag") || "";
       const data = await res.json();
       if (getActiveCascadeId() !== cid) return;
+      sessionState.loadedForCid = cid;
       sessionState.etag = et;
       sessionState.lastFetchedAt = Date.now();
       sessionState.status = data.status || "";
@@ -1416,24 +1513,49 @@
     }
 
     const cid = getActiveCascadeId();
-    const cm = sessionState.contextMeter;
-    if (!cid || !cm || (cm.usedTokens <= 0 && cm.sessionTotalTokens <= 0)) {
+    if (!cid) {
       btn.style.display = "none";
+      btn.classList.remove("mgy-ctx-loading", "active");
+      btn.removeAttribute("data-ctx-state");
       return;
     }
 
-    const pct = Math.max(0, Math.min(100, Number(cm.percentage || 0)));
+    const isLoaded = sessionState.loadedForCid === cid;
+    if (!isLoaded) {
+      btn.classList.add("mgy-ctx-loading");
+      btn.classList.remove("active");
+      btn.title = T.ctxLoadingTip;
+      if (btn.getAttribute("data-ctx-state") !== "loading") {
+        btn.setAttribute("data-ctx-state", "loading");
+        btn.innerHTML = `<span class="mgy-ctx-skel-ring"></span><span class="mgy-ctx-skel-bar"></span>`;
+      }
+      btn.style.display = "inline-flex";
+      return;
+    }
+
+    btn.classList.remove("mgy-ctx-loading");
+    const cm = sessionState.contextMeter;
+    const usedTok = cm ? Number(cm.usedTokens || 0) : 0;
+    const sessTok = cm ? Number(cm.sessionTotalTokens || 0) : 0;
+    const maxTok = cm ? Number(cm.maxTokens || 0) : 0;
+    const pct = cm ? Math.max(0, Math.min(100, Number(cm.percentage || 0))) : 0;
     const col = pctColor(pct, true);
-    const shortLabel = cm.maxTokens > 0
-      ? `${pct.toFixed(pct >= 10 ? 0 : 1)}% · ${fmtTok(cm.usedTokens)}`
-      : `${fmtTok(cm.sessionTotalTokens || cm.usedTokens)}`;
-    const fullTip = cm.maxTokens > 0
-      ? `${T.ctxUsed}: ${pct.toFixed(1)}% (${fmtNum(cm.usedTokens)} / ${fmtNum(cm.maxTokens)})`
+    const shortLabel = (usedTok <= 0 && sessTok <= 0)
+      ? "0% · 0"
+      : (maxTok > 0
+          ? `${pct.toFixed(pct >= 10 ? 0 : 1)}% · ${fmtTok(usedTok)}`
+          : `${fmtTok(sessTok || usedTok)}`);
+    const fullTip = maxTok > 0
+      ? `${T.ctxUsed}: ${pct.toFixed(1)}% (${fmtNum(usedTok)} / ${fmtNum(maxTok)})`
       : T.ctxTitle;
 
     btn.classList.toggle("active", !!sessionState.ctxPopoverOpen);
     btn.title = fullTip;
-    btn.innerHTML = `${contextRingSvg(pct, col)}<span>${esc(shortLabel)}</span>`;
+    const stateKey = `ready:${pct.toFixed(1)}:${shortLabel}`;
+    if (btn.getAttribute("data-ctx-state") !== stateKey) {
+      btn.setAttribute("data-ctx-state", stateKey);
+      btn.innerHTML = `${contextRingSvg(pct, col)}<span>${esc(shortLabel)}</span>`;
+    }
     btn.style.display = "inline-flex";
   }
 
@@ -1441,9 +1563,18 @@
     ensureStyles();
     const pop = ensureBodyPopover("mgy-ctx-popover");
     const btn = document.getElementById("mgy-composer-ctx-btn");
-    const cm = sessionState.contextMeter;
+    const cm = sessionState.contextMeter || {
+      percentage: 0,
+      usedTokens: 0,
+      maxTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      thinkingTokens: 0,
+      sessionTotalTokens: 0
+    };
 
-    if (!sessionState.ctxPopoverOpen || !cm || !btn || !btn.isConnected) {
+    if (!sessionState.ctxPopoverOpen || !getActiveCascadeId() || !btn || !btn.isConnected) {
       pop.style.display = "none";
       return;
     }
@@ -1522,11 +1653,25 @@
       renderComposerContextButton();
       renderContextPopover();
     });
-    pop.querySelector("[data-ctx-compact]").addEventListener("click", () => {
+    pop.querySelector("[data-ctx-compact]").addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const cid = getActiveCascadeId();
+      if (!cid) return;
+      const compactBtn = ev.currentTarget;
+      compactBtn.disabled = true;
+      compactBtn.style.opacity = "0.65";
+      compactBtn.innerHTML = `${ICONS.compress}<span>${esc(T.compactSending)}</span>`;
+      const ok = await sendCascadeDirectText(cid, "/compact");
       sessionState.ctxPopoverOpen = false;
       renderComposerContextButton();
       renderContextPopover();
-      fillComposerText("/compact", false);
+      if (ok) {
+        showInAppToast("done", T.compactSentTitle, T.compactSentBody, cid);
+        setTimeout(() => fetchActiveSessionMeta(true), 450);
+      } else {
+        showInAppToast("error", T.notifErrorTitle, T.compactFailBody, cid);
+      }
     });
     pop.querySelectorAll("[data-jump-step]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -2387,12 +2532,19 @@
     document.addEventListener("pointerdown", unlockAudio, { passive: true });
 
     const obs = new MutationObserver((mutations) => {
+      let sawExternal = false;
       for (let i = 0; i < mutations.length; i++) {
         const t = mutations[i].target;
         if (t && t.nodeType === 1 && t.closest && t.closest('[data-mgy-ai-ui="1"]')) continue;
-        onDomActivity();
+        sawExternal = true;
         break;
       }
+      if (!sawExternal) return;
+      // Mount the composer context skeleton synchronously before browser paint so the permission menu never jumps
+      if (!document.getElementById("mgy-composer-ctx-btn") && getActiveCascadeId()) {
+        renderComposerContextButton();
+      }
+      onDomActivity();
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
 

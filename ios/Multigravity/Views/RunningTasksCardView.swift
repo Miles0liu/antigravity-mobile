@@ -58,6 +58,7 @@ public struct RunningTasksCardView: View {
     @State private var copiedCommandId: String? = nil
     @State private var showTerminalPanel: Bool = false
     @State private var pendingStopDaemonTask: RunningTaskItem? = nil
+    @State private var translatedTaskTitles: [String: String] = [:]
     
     public init(
         cascadeId: String = "",
@@ -202,6 +203,31 @@ public struct RunningTasksCardView: View {
         .onChange(of: cascadeId) { _, _ in
             isCardExpanded = !settings.shouldCollapseRunningTasks
         }
+        .task(id: "\(cascadeId)#\(items.compactMap(\.toolSummary).joined(separator: "|"))") {
+            let assist = AIAssistManager.shared
+            guard assist.isAnyContentTranslateActive else { return }
+            var seen = Set<String>()
+            let uncached = items.compactMap { $0.toolSummary?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { s in
+                !s.isEmpty
+                    && seen.insert(s).inserted
+                    && AIAssistManager.needsStepDetailTranslation(s)
+                    && translatedTaskTitles[s] == nil
+                    && assist.cachedStepDetailTranslation(kind: "title", text: s) == nil
+            }
+            guard !uncached.isEmpty else { return }
+            let req = uncached.enumerated().map { (id: "rt_\($0.offset)", kind: "title", text: $0.element) }
+            let res = await assist.translateStepDetailsOnDemand(
+                items: req,
+                sourceModule: "ios.running_tasks",
+                cascadeId: cascadeId,
+                allowAnyContentGate: true
+            )
+            for (idx, src) in uncached.enumerated() {
+                if let tr = res["rt_\(idx)"] {
+                    translatedTaskTitles[src] = tr
+                }
+            }
+        }
         .confirmationDialog(
             "停止常驻服务？",
             isPresented: Binding(
@@ -234,7 +260,11 @@ public struct RunningTasksCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             // Task title and action buttons
             HStack(alignment: .center, spacing: 8) {
-                let desc = item.toolSummary ?? item.toolAction ?? ToolLocalization.localizedName(for: item.toolName)
+                let rawDesc = item.toolSummary ?? item.toolAction ?? ToolLocalization.localizedName(for: item.toolName)
+                let trimmedDesc = rawDesc.trimmingCharacters(in: .whitespacesAndNewlines)
+                let desc = (AIAssistManager.shared.isAnyContentTranslateActive
+                    ? (translatedTaskTitles[trimmedDesc] ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "title", text: trimmedDesc))
+                    : nil) ?? rawDesc
                 if !desc.isEmpty {
                     Text(desc)
                         .font(.system(size: 12, weight: .semibold))
@@ -595,42 +625,120 @@ struct InteractiveTerminalPanelView: View {
     }
 }
 
-// MARK: - Web-Aligned Top-Right Collapsible Activity Overview Floating Hub
+// MARK: - Web-Aligned Top-Right Collapsible Overview Floating Hub (概览)
 
 public struct ChatActivityFloatingHubView: View {
+    @Binding public var isExpanded: Bool
     public let cascadeId: String
+    public let isDraftConversation: Bool
     public let runningTasks: [RunningTaskItem]
+    public let globalBackgroundTasksCount: Int
     public let subagents: [SubagentItem]
+    public let sideQuestions: [SideQuestionCardItem]
+    public let deliverables: [ArtifactItem]
+    public let isSwarmActive: Bool
+    public let swarmWorkingCount: Int
+    public let swarmTotalCount: Int
+    public let permissionCompactLabel: String
+    public let effectivePermissionMode: String
+    public let isPermissionOverridden: Bool
+    public let globalPermissionMode: String
+    public let cachedChangesData: CascadeChangesResponse?
+    public let messageCount: Int
     public let canStopSubagents: Bool
     public let maxAvailableHeight: CGFloat
+
+    public let onOpenReview: @MainActor @Sendable () -> Void
+    public let onOpenWorkspaceFiles: @MainActor @Sendable () -> Void
+    public let onOpenGitCommit: @MainActor @Sendable () -> Void
+    public let onOpenPluginsCenter: @MainActor @Sendable () -> Void
+    public let onOpenBackgroundTasksCenter: @MainActor @Sendable () -> Void
+    public let onOpenSwarm: @MainActor @Sendable () -> Void
+    public let onStartSideQuestion: @MainActor @Sendable () -> Void
+    public let onOpenSideQuestion: @MainActor @Sendable (String) -> Void
+    public let onOpenDeliverableURI: @MainActor @Sendable (String) -> Void
+    public let onSelectPermissionMode: @MainActor @Sendable (String) -> Void
     public let onStopTask: @MainActor @Sendable (RunningTaskItem) -> Void
     public let onSendTaskToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)?
     public let onStopSubagent: @MainActor @Sendable (SubagentItem) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isExpanded: Bool = false
     @State private var showTerminalPanel: Bool = false
+    @State private var isSubagentsCollapsed: Bool = false
+    @State private var isSideQuestionsCollapsed: Bool = false
+    @State private var isTasksCollapsed: Bool = false
+    @State private var isDeliverablesCollapsed: Bool = false
     @State private var expandedCommandIds: Set<String> = []
     @State private var copiedCommandId: String? = nil
     @State private var pendingStopDaemonTask: RunningTaskItem? = nil
     @State private var pendingStopSubagent: SubagentItem? = nil
     @State private var translatedLabels: [String: String] = [:]
+    @State private var liveDiffStats: (files: Int, additions: Int, deletions: Int)? = nil
+    @State private var lastDiffFetchedForKey: String = ""
 
     public init(
+        isExpanded: Binding<Bool>,
         cascadeId: String,
+        isDraftConversation: Bool = false,
         runningTasks: [RunningTaskItem],
+        globalBackgroundTasksCount: Int = 0,
         subagents: [SubagentItem],
-        canStopSubagents: Bool,
-        maxAvailableHeight: CGFloat = 440,
+        sideQuestions: [SideQuestionCardItem] = [],
+        deliverables: [ArtifactItem] = [],
+        isSwarmActive: Bool = false,
+        swarmWorkingCount: Int = 0,
+        swarmTotalCount: Int = 0,
+        permissionCompactLabel: String = "",
+        effectivePermissionMode: String = "auto",
+        isPermissionOverridden: Bool = false,
+        globalPermissionMode: String = "auto",
+        cachedChangesData: CascadeChangesResponse? = nil,
+        messageCount: Int = 0,
+        canStopSubagents: Bool = true,
+        maxAvailableHeight: CGFloat = 480,
+        onOpenReview: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenWorkspaceFiles: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenGitCommit: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenPluginsCenter: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenBackgroundTasksCenter: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenSwarm: @escaping @MainActor @Sendable () -> Void = {},
+        onStartSideQuestion: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenSideQuestion: @escaping @MainActor @Sendable (String) -> Void = { _ in },
+        onOpenDeliverableURI: @escaping @MainActor @Sendable (String) -> Void = { _ in },
+        onSelectPermissionMode: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         onStopTask: @escaping @MainActor @Sendable (RunningTaskItem) -> Void,
         onSendTaskToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)? = nil,
         onStopSubagent: @escaping @MainActor @Sendable (SubagentItem) -> Void
     ) {
+        self._isExpanded = isExpanded
         self.cascadeId = cascadeId
+        self.isDraftConversation = isDraftConversation
         self.runningTasks = runningTasks
+        self.globalBackgroundTasksCount = globalBackgroundTasksCount
         self.subagents = subagents
+        self.sideQuestions = sideQuestions
+        self.deliverables = deliverables
+        self.isSwarmActive = isSwarmActive
+        self.swarmWorkingCount = swarmWorkingCount
+        self.swarmTotalCount = swarmTotalCount
+        self.permissionCompactLabel = permissionCompactLabel
+        self.effectivePermissionMode = effectivePermissionMode
+        self.isPermissionOverridden = isPermissionOverridden
+        self.globalPermissionMode = globalPermissionMode
+        self.cachedChangesData = cachedChangesData
+        self.messageCount = messageCount
         self.canStopSubagents = canStopSubagents
         self.maxAvailableHeight = maxAvailableHeight
+        self.onOpenReview = onOpenReview
+        self.onOpenWorkspaceFiles = onOpenWorkspaceFiles
+        self.onOpenGitCommit = onOpenGitCommit
+        self.onOpenPluginsCenter = onOpenPluginsCenter
+        self.onOpenBackgroundTasksCenter = onOpenBackgroundTasksCenter
+        self.onOpenSwarm = onOpenSwarm
+        self.onStartSideQuestion = onStartSideQuestion
+        self.onOpenSideQuestion = onOpenSideQuestion
+        self.onOpenDeliverableURI = onOpenDeliverableURI
+        self.onSelectPermissionMode = onSelectPermissionMode
         self.onStopTask = onStopTask
         self.onSendTaskToBackground = onSendTaskToBackground
         self.onStopSubagent = onStopSubagent
@@ -646,8 +754,23 @@ public struct ChatActivityFloatingHubView: View {
         return running + others
     }
 
-    private var shouldDisplayHub: Bool {
+    private var hasLiveCollapsedIndicator: Bool {
         !runningTasks.isEmpty || !runningSubagents.isEmpty
+    }
+
+    private var shouldRenderContainer: Bool {
+        isExpanded || hasLiveCollapsedIndicator
+    }
+
+    private var effectiveDiffStats: (files: Int, additions: Int, deletions: Int)? {
+        if let d = cachedChangesData {
+            return (d.files.count, d.additions, d.deletions)
+        }
+        return liveDiffStats
+    }
+
+    private var totalBackgroundTaskBadgeCount: Int {
+        max(runningTasks.count, globalBackgroundTasksCount)
     }
 
     private var collapsedSummaryText: String {
@@ -692,11 +815,17 @@ public struct ChatActivityFloatingHubView: View {
     private var labelTranslationSignature: String {
         let taskTitles = runningTasks.compactMap { $0.toolSummary }.joined(separator: "|")
         let subRoles = subagents.map(\.displayName).joined(separator: "|")
-        return "\(cascadeId)#\(taskTitles)#\(subRoles)"
+        let artTitles = deliverables.map(\.title).joined(separator: "|")
+        let btwTitles = sideQuestions.compactMap { $0.title ?? $0.question }.joined(separator: "|")
+        return "\(cascadeId)#\(isExpanded)#\(taskTitles)#\(subRoles)#\(artTitles)#\(btwTitles)"
+    }
+
+    private var diffFetchSignature: String {
+        "\(cascadeId)#\(isExpanded)#\(messageCount)"
     }
 
     public var body: some View {
-        if shouldDisplayHub {
+        if shouldRenderContainer {
             ZStack(alignment: .topTrailing) {
                 if isExpanded {
                     Color.black.opacity(0.001)
@@ -718,7 +847,7 @@ public struct ChatActivityFloatingHubView: View {
                                     removal: .scale(scale: 0.95, anchor: .topTrailing).combined(with: .opacity)
                                 )
                             )
-                    } else {
+                    } else if hasLiveCollapsedIndicator {
                         collapsedPill
                             .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
                     }
@@ -731,9 +860,14 @@ public struct ChatActivityFloatingHubView: View {
                 isExpanded = false
                 showTerminalPanel = false
                 expandedCommandIds.removeAll()
+                liveDiffStats = nil
+                lastDiffFetchedForKey = ""
             }
             .task(id: labelTranslationSignature) {
                 await translateLabelsIfNeeded()
+            }
+            .task(id: diffFetchSignature) {
+                await refreshDiffStatsIfNeeded()
             }
             .confirmationDialog(
                 "停止常驻服务？",
@@ -814,37 +948,18 @@ public struct ChatActivityFloatingHubView: View {
     }
 
     private var expandedPanel: some View {
-        let maxCardHeight = min(max(220, maxAvailableHeight - 20), 450)
+        let maxCardHeight = min(max(260, maxAvailableHeight - 16), 520)
         return VStack(alignment: .leading, spacing: 0) {
-            // Web-aligned Overview Header
+            // 1. Header: 概览 + Permission Quick Menu + Collapse Button
             HStack(spacing: 8) {
-                Text(AppUILanguage.current == .en ? "Overview" : (AppUILanguage.current == .ja ? "実行概要" : "运行概览"))
-                    .font(.system(size: 12.5, weight: .semibold))
+                Text(String(localized: "概览"))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.secondary)
 
                 Spacer()
 
-                if !runningTasks.isEmpty {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showTerminalPanel.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "terminal")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(showTerminalPanel ? String(localized: "收起终端") : String(localized: "终端交互"))
-                                .font(.system(size: 11, weight: .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundColor(showTerminalPanel ? .white : .indigo)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(showTerminalPanel ? Color.indigo : Color.indigo.opacity(0.14))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+                if !permissionCompactLabel.isEmpty {
+                    permissionQuickMenu
                 }
 
                 Button {
@@ -861,7 +976,7 @@ public struct ChatActivityFloatingHubView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "收起运行概览"))
+                .accessibilityLabel(String(localized: "收起概览"))
             }
             .padding(.horizontal, 14)
             .padding(.top, 11)
@@ -870,60 +985,262 @@ public struct ChatActivityFloatingHubView: View {
             Divider().opacity(0.35)
 
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !runningTasks.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            sectionHeader(
-                                title: AppUILanguage.current == .en ? "Background Tasks" : (AppUILanguage.current == .ja ? "実行中タスク" : "终端与任务"),
-                                count: runningTasks.count
-                            )
-
-                            ForEach(runningTasks) { task in
-                                hubTaskRow(task)
-                                if task.id != runningTasks.last?.id {
-                                    Divider().opacity(0.3)
-                                }
-                            }
-
-                            if showTerminalPanel {
-                                InteractiveTerminalPanelView(cascadeId: cascadeId)
-                            }
+                VStack(alignment: .leading, spacing: 0) {
+                    // 2. Primary Web Overview Quick Actions (审核 / 工作区文件 / 集成终端 / 插件中心)
+                    VStack(alignment: .leading, spacing: 2) {
+                        reviewQuickRow
+                        workspaceFilesQuickRow
+                        terminalQuickRow
+                        if showTerminalPanel && !isDraftConversation {
+                            InteractiveTerminalPanelView(cascadeId: cascadeId)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 6)
                         }
+                        pluginsCenterQuickRow
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+
+                    // 3. Swarm Section (when active)
+                    if isSwarmActive {
+                        Divider().opacity(0.4)
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onOpenSwarm()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "point.3.connected.trianglepath.dotted")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.indigo)
+                                    .frame(width: 20)
+                                Text(String(localized: "蜂群协作"))
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.primary)
+                                if swarmTotalCount > 0 {
+                                    Text("\(swarmWorkingCount)/\(swarmTotalCount)")
+                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                        .foregroundColor(.indigo)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(Color.indigo.opacity(0.12))
+                                        .clipShape(Capsule())
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.secondary.opacity(0.65))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
 
-                    if !runningTasks.isEmpty && !orderedSubagents.isEmpty {
-                        Divider().opacity(0.45)
-                    }
-
+                    // 4. Subagents Section (子智能体)
                     if !orderedSubagents.isEmpty {
+                        Divider().opacity(0.4)
                         VStack(alignment: .leading, spacing: 6) {
-                            sectionHeader(
-                                title: AppUILanguage.current == .en ? "Subagents" : (AppUILanguage.current == .ja ? "サブエージェント" : "子智能体"),
-                                count: orderedSubagents.count
+                            collapsibleSectionHeader(
+                                title: String(localized: "子智能体"),
+                                count: orderedSubagents.count,
+                                isCollapsed: $isSubagentsCollapsed
                             )
+                            if !isSubagentsCollapsed {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(orderedSubagents) { item in
+                                        hubSubagentRow(item)
+                                        if item.id != orderedSubagents.last?.id {
+                                            Divider().opacity(0.25)
+                                        }
+                                    }
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                    }
 
-                            ForEach(orderedSubagents) { item in
-                                hubSubagentRow(item)
-                                if item.id != orderedSubagents.last?.id {
-                                    Divider().opacity(0.3)
+                    // 5. Side Questions Section (旁路快问)
+                    if !isDraftConversation {
+                        Divider().opacity(0.4)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Button {
+                                    if !sideQuestions.isEmpty {
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            isSideQuestionsCollapsed.toggle()
+                                        }
+                                    } else {
+                                        onStartSideQuestion()
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(String(localized: "旁路快问"))
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundColor(.secondary)
+                                        if !sideQuestions.isEmpty {
+                                            countCapsule(sideQuestions.count)
+                                            Image(systemName: isSideQuestionsCollapsed ? "chevron.right" : "chevron.down")
+                                                .font(.system(size: 9.5, weight: .bold))
+                                                .foregroundColor(.secondary.opacity(0.7))
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Spacer()
+
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onStartSideQuestion()
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text(String(localized: "新建"))
+                                            .font(.system(size: 11, weight: .medium))
+                                    }
+                                    .foregroundColor(.accentColor)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.accentColor.opacity(0.11))
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            if !sideQuestions.isEmpty && !isSideQuestionsCollapsed {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(sideQuestions) { sq in
+                                        hubSideQuestionRow(sq)
+                                        if sq.id != sideQuestions.last?.id {
+                                            Divider().opacity(0.25)
+                                        }
+                                    }
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                    }
+
+                    // 6. Background Tasks Section (后台任务)
+                    if !runningTasks.isEmpty || totalBackgroundTaskBadgeCount > 0 {
+                        Divider().opacity(0.4)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        isTasksCollapsed.toggle()
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(String(localized: "后台任务"))
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundColor(.secondary)
+                                        countCapsule(totalBackgroundTaskBadgeCount)
+                                        Image(systemName: isTasksCollapsed ? "chevron.right" : "chevron.down")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundColor(.secondary.opacity(0.7))
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Spacer()
+
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onOpenBackgroundTasksCenter()
+                                } label: {
+                                    HStack(spacing: 2) {
+                                        Text(String(localized: "全部"))
+                                            .font(.system(size: 11, weight: .medium))
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                    }
+                                    .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            if !isTasksCollapsed {
+                                if !runningTasks.isEmpty {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        ForEach(runningTasks) { task in
+                                            hubTaskRow(task)
+                                            if task.id != runningTasks.last?.id {
+                                                Divider().opacity(0.28)
+                                            }
+                                        }
+                                    }
+                                    .padding(.top, 2)
+                                } else if globalBackgroundTasksCount > 0 {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        onOpenBackgroundTasksCenter()
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Circle()
+                                                .fill(Color.indigo)
+                                                .frame(width: 6, height: 6)
+                                            Text(String(localized: "工作区共有 \(globalBackgroundTasksCount) 个后台任务运行中"))
+                                                .font(.system(size: 12))
+                                                .foregroundColor(.primary)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundColor(.secondary.opacity(0.6))
+                                        }
+                                        .padding(.vertical, 3)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                    }
+
+                    // 7. Deliverables / Artifacts Section (交付工件)
+                    if !deliverables.isEmpty {
+                        Divider().opacity(0.4)
+                        VStack(alignment: .leading, spacing: 6) {
+                            collapsibleSectionHeader(
+                                title: String(localized: "交付工件"),
+                                count: deliverables.count,
+                                isCollapsed: $isDeliverablesCollapsed
+                            )
+                            if !isDeliverablesCollapsed {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach(deliverables, id: \.uri) { art in
+                                        hubDeliverableRow(art)
+                                    }
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
             }
             .frame(maxHeight: maxCardHeight - 46)
         }
-        .frame(width: 336)
+        .frame(width: min(340, UIScreen.main.bounds.width - 24))
         .fixedSize(horizontal: false, vertical: true)
         .background(
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(.ultraThinMaterial)
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(colorScheme == .dark ? 0.90 : 0.95))
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(colorScheme == .dark ? 0.92 : 0.96))
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -931,23 +1248,282 @@ public struct ChatActivityFloatingHubView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.8)
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 16, x: 0, y: 8)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14), radius: 18, x: 0, y: 8)
     }
 
-    private func sectionHeader(title: String, count: Int) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(.secondary)
-            Text("\(count)")
-                .font(.system(size: 10.5, weight: .bold).monospacedDigit())
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1.5)
-                .background(Color(uiColor: .tertiarySystemFill))
-                .clipShape(Capsule())
-            Spacer()
+    private var permissionQuickMenu: some View {
+        let isTurbo = effectivePermissionMode == "turbo"
+        let globalCompact = PermissionStateResponse.compactChipLabel(forMode: globalPermissionMode)
+        return Menu {
+            Button {
+                onSelectPermissionMode("inherit")
+            } label: {
+                Label(
+                    String(localized: "跟随全局默认 (\(globalCompact))"),
+                    systemImage: !isPermissionOverridden ? "checkmark" : "arrow.triangle.branch"
+                )
+            }
+            Button {
+                onSelectPermissionMode("strict")
+            } label: {
+                Label("严格审批", systemImage: (isPermissionOverridden && effectivePermissionMode == "strict") ? "checkmark" : "lock.shield")
+            }
+            Button {
+                onSelectPermissionMode("default")
+            } label: {
+                Label("默认沙箱", systemImage: (isPermissionOverridden && effectivePermissionMode == "default") ? "checkmark" : "shield.lefthalf.filled")
+            }
+            Button {
+                onSelectPermissionMode("auto")
+            } label: {
+                Label("智能自动 (沙箱)", systemImage: (isPermissionOverridden && effectivePermissionMode == "auto") ? "checkmark" : "sparkles")
+            }
+            Button {
+                onSelectPermissionMode("turbo")
+            } label: {
+                Label("全自动 (无沙箱)", systemImage: (isPermissionOverridden && effectivePermissionMode == "turbo") ? "checkmark" : "bolt.shield")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isTurbo ? "bolt.shield.fill" : "shield.lefthalf.filled")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(permissionCompactLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+            }
+            .foregroundColor(isTurbo ? .orange : .secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(isTurbo ? Color.orange.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
+            .clipShape(Capsule())
         }
+        .buttonStyle(.plain)
+    }
+
+    private var reviewQuickRow: some View {
+        HStack(spacing: 6) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onOpenReview()
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "doc.badge.plus")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundColor(.secondary)
+                        .frame(width: 20)
+                    Text(String(localized: "审核"))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(isDraftConversation ? .secondary : .primary)
+                    if let stats = effectiveDiffStats, (stats.additions > 0 || stats.deletions > 0 || stats.files > 0) {
+                        HStack(spacing: 4) {
+                            Text("+\(stats.additions)")
+                                .foregroundColor(.green)
+                            Text("-\(stats.deletions)")
+                                .foregroundColor(.red)
+                        }
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isDraftConversation)
+
+            if !isDraftConversation {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onOpenGitCommit()
+                } label: {
+                    Text(String(localized: "提交"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(uiColor: .tertiarySystemFill))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 6)
+            }
+        }
+        .background(Color.primary.opacity(0.001))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private var workspaceFilesQuickRow: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onOpenWorkspaceFiles()
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundColor(.secondary)
+                    .frame(width: 20)
+                Text(String(localized: "工作区文件"))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(isDraftConversation ? .secondary : .primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.secondary.opacity(0.55))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDraftConversation)
+    }
+
+    private var terminalQuickRow: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.easeInOut(duration: 0.2)) {
+                showTerminalPanel.toggle()
+            }
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "terminal")
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundColor(showTerminalPanel ? .accentColor : .secondary)
+                    .frame(width: 20)
+                Text(String(localized: "集成终端"))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(isDraftConversation ? .secondary : .primary)
+                if !runningTasks.isEmpty {
+                    countCapsule(runningTasks.count)
+                }
+                Spacer()
+                Image(systemName: showTerminalPanel ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(.secondary.opacity(0.65))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(showTerminalPanel ? Color.accentColor.opacity(0.09) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDraftConversation)
+    }
+
+    private var pluginsCenterQuickRow: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onOpenPluginsCenter()
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "puzzlepiece.extension")
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundColor(.secondary)
+                    .frame(width: 20)
+                Text(String(localized: "插件中心"))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(.primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.secondary.opacity(0.55))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func countCapsule(_ count: Int) -> some View {
+        Text("\(count)")
+            .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Color(uiColor: .tertiarySystemFill))
+            .clipShape(Capsule())
+    }
+
+    private func collapsibleSectionHeader(title: String, count: Int, isCollapsed: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isCollapsed.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.secondary)
+                countCapsule(count)
+                Spacer()
+                Image(systemName: isCollapsed.wrappedValue ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundColor(.secondary.opacity(0.65))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func hubSideQuestionRow(_ sq: SideQuestionCardItem) -> some View {
+        let rawLabel = (sq.title?.isEmpty == false ? sq.title : sq.question) ?? String(localized: "旁路快问")
+        let label = resolvedLabel(rawLabel)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onOpenSideQuestion(sq.cascadeId)
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(sq.isRunning ? Color.green : (sq.isError ? Color.red : Color.indigo.opacity(0.65)))
+                    .frame(width: 6, height: 6)
+                Text(label)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary.opacity(0.55))
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func hubDeliverableRow(_ art: ArtifactItem) -> some View {
+        let isVid = isVideoURL(art.uri) || isVideoURL(art.title)
+        let rawTitle = art.title.isEmpty ? String(localized: "文档详情") : art.title
+        let displayTitle = resolvedLabel(rawTitle)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onOpenDeliverableURI(art.uri)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: isVid ? "film" : "doc.text")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundColor(.secondary)
+                    .frame(width: 18)
+                Text(displayTitle)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary.opacity(0.55))
+            }
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -1116,6 +1692,9 @@ public struct ChatActivityFloatingHubView: View {
                     rowBody
                 }
                 .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded {
+                    isExpanded = false
+                })
             }
 
             if item.isRunning && canStopSubagents {
@@ -1132,6 +1711,18 @@ public struct ChatActivityFloatingHubView: View {
             }
         }
         .padding(.vertical, 3)
+    }
+
+    private func refreshDiffStatsIfNeeded() async {
+        guard isExpanded, !isDraftConversation, !cascadeId.isEmpty else { return }
+        guard cachedChangesData == nil else { return }
+        let key = "\(cascadeId)#\(messageCount)"
+        guard key != lastDiffFetchedForKey else { return }
+        guard let serverURL = AppSettings.shared.serverURL, !AppSettings.shared.isDemoMode else { return }
+        lastDiffFetchedForKey = key
+        if let res = try? await APIClient.shared.fetchCascadeChanges(cascadeId: cascadeId, baseURL: serverURL) {
+            liveDiffStats = (res.files.count, res.additions, res.deletions)
+        }
     }
 
     private func resolvedLabel(_ raw: String) -> String {
@@ -1156,6 +1747,19 @@ public struct ChatActivityFloatingHubView: View {
             let s = sa.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !s.isEmpty {
                 candidates.append(s)
+            }
+        }
+        if isExpanded {
+            for art in deliverables {
+                let s = art.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !s.isEmpty {
+                    candidates.append(s)
+                }
+            }
+            for sq in sideQuestions {
+                if let s = (sq.title?.isEmpty == false ? sq.title : sq.question)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                    candidates.append(s)
+                }
             }
         }
         var seen = Set<String>()

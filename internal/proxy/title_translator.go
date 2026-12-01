@@ -472,10 +472,12 @@ func titleNeedsTranslation(title, targetLang string) bool {
 		if kanaCount > 0 {
 			return true
 		}
-		if hanCount >= 2 && (latinCount == 0 || hanCount*5 >= (hanCount+latinCount) || (hanCount >= 4 && !hasCommonEnglishGlueWord(t))) {
+		proseOnly := stripNonProseTokensForScriptCheck(t)
+		pc := countScripts(proseOnly)
+		if hanCount >= 2 && (pc.latin == 0 || hanCount*3 >= (hanCount+pc.latin) || (!hasCommonEnglishGlueWord(proseOnly) && !looksLikeEnglishPhrase(proseOnly))) {
 			return false
 		}
-		return latinCount >= 3 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || thaiCount > 0
+		return pc.latin >= 3 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || thaiCount > 0
 	case "ja":
 		if kanaCount >= 1 {
 			if latinCount >= 4 && hasCommonEnglishGlueWord(t) && (kanaCount+hanCount)*3 < (kanaCount+hanCount+latinCount) {

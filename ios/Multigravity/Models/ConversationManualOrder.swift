@@ -41,7 +41,9 @@ enum ConversationManualOrder {
     static func savedOrder(for item: ConversationItem, in ranks: [String: [String]]) -> [String] {
         ranks[item.manualFolderID]
             ?? item.workspaceURI.flatMap { ranks["folder:\($0)"] }
-            ?? ranks["name:\(item.workspaceName)"] ?? []
+            ?? ranks["name:\(item.workspaceName)"]
+            ?? ranks["__flat__"]
+            ?? []
     }
 
     static func hasSavedOrder(for folderID: String, sample: ConversationItem?, in ranks: [String: [String]]) -> Bool {
@@ -49,7 +51,10 @@ enum ConversationManualOrder {
             return true
         }
         guard let sample else { return false }
-        return !savedOrder(for: sample, in: ranks).isEmpty
+        let directSample = ranks[sample.manualFolderID]
+            ?? sample.workspaceURI.flatMap { ranks["folder:\($0)"] }
+            ?? ranks["name:\(sample.workspaceName)"]
+        return !(directSample ?? []).isEmpty
     }
 
     static func removingOrder(for folderID: String, items: [ConversationItem], from ranks: inout [String: [String]]) {

@@ -7,6 +7,7 @@ public struct ChangesSheetState: Sendable {
     public var isLoading: Bool = true
     public var data: CascadeChangesResponse? = nil
     public var error: String? = nil
+    public var initialTab: CascadeChangesSheet.SheetTab = .changes
 }
 
 /// Git 提交浮窗状态。
@@ -179,21 +180,23 @@ extension ChatViewModel {
 
     // MARK: - 本会话改动
 
-    public func openChangesSheet() {
+    public func openChangesSheet(initialTab: CascadeChangesSheet.SheetTab = .changes) {
         guard let url = settings.serverURL else { return }
         guard !isLocalDraftSession else {
-            errorMessage = String(localized: "新会话还没有任何改动")
+            errorMessage = initialTab == .files
+                ? String(localized: "新会话还没有关联工作区文件")
+                : String(localized: "新会话还没有任何改动")
             return
         }
-        changesSheet = ChangesSheetState()
+        changesSheet = ChangesSheetState(initialTab: initialTab)
         let id = cascadeId
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 let res = try await apiClient.fetchCascadeChanges(cascadeId: id, baseURL: url)
-                self.changesSheet = ChangesSheetState(isLoading: false, data: res)
+                self.changesSheet = ChangesSheetState(isLoading: false, data: res, initialTab: initialTab)
             } catch {
-                self.changesSheet = ChangesSheetState(isLoading: false, error: error.localizedDescription)
+                self.changesSheet = ChangesSheetState(isLoading: false, error: error.localizedDescription, initialTab: initialTab)
             }
         }
     }

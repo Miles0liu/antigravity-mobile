@@ -71,6 +71,18 @@ var desktopConversationOrderPatches = [][2]string{
 		`c=c[d+h];if(!c)return null;b=b==="up"?c.rowIds.length:0;`,
 		`if(mgyDesktopConversationOrder.byCreation)return null;c=c[d+h];if(!c)return null;b=b==="up"?c.rowIds.length:0;`,
 	},
+	{
+		`var cAd=(a,b,c,d,f=()=>!1)=>{`,
+		`var cAd=(a,b,c,d,f=()=>!1)=>{if(mgyDesktopConversationOrder.byCreation)return mgyDesktopConversationOrder.sortFoldersByCreation(a,b,d,f);`,
+	},
+	{
+		`[ta,za]=pk("projectsFolderSortBy",DBc,HBc,"custom")`,
+		`[ta,za]=pk("projectsFolderSortBy",DBc,HBc,"last_updated")`,
+	},
+	{
+		`!Pa||Z||ta!=="custom"||qa.length>0||ua.length===0||xa(cAd(ua,ea,va,Aa,ra))`,
+		`!Pa||Z||ta!=="custom"||!mgyDesktopConversationOrder.hasExplicitFolderOrder()||qa.length>0||ua.length===0||xa(cAd(ua,ea,va,Aa,ra))`,
+	},
 }
 
 func patchDesktopConversationOrder(raw []byte, lang string) []byte {

@@ -659,6 +659,18 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         createdAt ?? effectiveLastModified
     }
 
+    /// Authoritative server-side activity timestamp matching Desktop/Web `to(summary)` (`lastModifiedTime ?? createdTime`).
+    public var serverLastModified: Date {
+        if isDraft { return effectiveLastModified }
+        return lastModified ?? createdAt ?? .distantPast
+    }
+
+    /// Authoritative server-side creation timestamp matching Desktop/Web `creationTime(summary)`.
+    public var serverCreatedAt: Date {
+        if isDraft { return effectiveCreatedAt }
+        return createdAt ?? lastModified ?? .distantPast
+    }
+
     func withFallbackOrderingMetadata(from previous: ConversationItem?) -> ConversationItem {
         guard let previous else { return self }
         var updated = self

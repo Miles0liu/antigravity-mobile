@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -242,6 +243,25 @@ func looksLikeBareCodeToken(t string) bool {
 	return hasLower && hasInternalUpper
 }
 
+var (
+	reNonProseMarkdownLinkURL = regexp.MustCompile(`\]\((?:https?:|file:|/)[^)\s]*\)`)
+	reNonProseBareURL         = regexp.MustCompile(`(?i)\b(?:https?|file)://[^\s<>)"']+`)
+	reNonProseInlineCode      = regexp.MustCompile("`[^`]*`")
+	reNonProseFilePath        = regexp.MustCompile(`(?:^|[\s(])(?:/[\w.+\-]+){2,}`)
+	reNonProseFileName        = regexp.MustCompile(`(?i)\b[\w.+\-]+\.(?:tsx?|jsx?|go|swift|py|rs|md|json|ya?ml|css|scss|html|sh|sql|proto|pb|xcstrings|toml|lock|mjs|cjs|vue|svelte|kt|java|c|cpp|h|hpp)\b`)
+	reNonProseCodeIdent       = regexp.MustCompile(`\b(?:[a-z]+[A-Z]\w*|\w+_\w+)\b`)
+)
+
+func stripNonProseTokensForScriptCheck(s string) string {
+	cleaned := reNonProseInlineCode.ReplaceAllString(s, " ")
+	cleaned = reNonProseMarkdownLinkURL.ReplaceAllString(cleaned, "]")
+	cleaned = reNonProseBareURL.ReplaceAllString(cleaned, " ")
+	cleaned = reNonProseFilePath.ReplaceAllString(cleaned, " ")
+	cleaned = reNonProseFileName.ReplaceAllString(cleaned, " ")
+	cleaned = reNonProseCodeIdent.ReplaceAllString(cleaned, " ")
+	return strings.TrimSpace(cleaned)
+}
+
 func stepDetailNeedsTranslation(raw, targetLang string) bool {
 	t := strings.TrimSpace(raw)
 	if t == "" {
@@ -256,7 +276,12 @@ func stepDetailNeedsTranslation(raw, targetLang string) bool {
 		return false
 	}
 
-	c := countScripts(t)
+	proseOnly := stripNonProseTokensForScriptCheck(t)
+	if proseOnly == "" {
+		return false
+	}
+
+	c := countScripts(proseOnly)
 	lower := strings.ToLower(strings.TrimSpace(targetLang))
 	baseLang := lower
 	if idx := strings.IndexByte(lower, '-'); idx > 0 {
@@ -273,6 +298,9 @@ func stepDetailNeedsTranslation(raw, targetLang string) bool {
 			return true
 		}
 		if c.han > 0 && c.han*3 >= (c.han+c.latin) {
+			return false
+		}
+		if c.han >= 2 && !hasCommonEnglishGlueWord(proseOnly) && !looksLikeEnglishPhrase(proseOnly) {
 			return false
 		}
 		return c.latin >= 4
@@ -342,6 +370,21 @@ func buildStepDetailBatchPrompt(texts []string, targetLang, targetLangName strin
 	sb.WriteString("3. Output ONLY a valid JSON array of objects [{\"i\":0,\"t\":\"...\"}, ...] matching the exact input indices `i`. No markdown fences.\n\n")
 	sb.WriteString("Input:\n")
 	sb.Write(encoded)
+	return sb.String()
+}
+
+func buildSingleItemDirectPrompt(text, targetLang, targetLangName string) string {
+	langSpec := targetLangName
+	if langSpec == "" {
+		langSpec = targetLang
+	} else if targetLang != "" {
+		langSpec = fmt.Sprintf("%s (%s)", targetLangName, targetLang)
+	}
+	var sb strings.Builder
+	sb.WriteString("Translate the following technical text into natural, accurate, concise ")
+	sb.WriteString(langSpec)
+	sb.WriteString(". Keep code identifiers, file names, URLs, Markdown links, CLI flags, and model names in their original form. Output ONLY the translated text with no explanation or quotes:\n\n")
+	sb.WriteString(redactSensitiveForAI(text))
 	return sb.String()
 }
 
@@ -442,10 +485,11 @@ func parseStepDetailBatchResponse(raw string, expectedCount int) map[int]string 
 		}
 	}
 
-	// Single-item plain-text fallback ONLY when output is genuine plain text (never truncated JSON / fenced code)
+	// Single-item plain-text fallback ONLY when output is genuine plain text (allow Markdown links like [foo.go](...))
 	if expectedCount == 1 &&
 		!strings.HasPrefix(trimmedRaw, "```") &&
-		!strings.HasPrefix(cleaned, "[") &&
+		!strings.HasPrefix(cleaned, "[{") &&
+		!strings.HasPrefix(cleaned, `["`) &&
 		!strings.HasPrefix(cleaned, "{") &&
 		!strings.Contains(cleaned, `"i":`) {
 		if cleaned != "" {
@@ -522,6 +566,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	prefs := p.AIAssistPrefs()
+	anyTranslateOn := prefs.StepDetailTranslateEnabled || prefs.FocusTranslateEnabled || prefs.StepPlanTranslateEnabled || prefs.TitleTranslateEnabled
 	logCategory := "step_detail"
 	featureEnabled := prefs.StepDetailTranslateEnabled
 	disabledReason := "stepDetailTranslateEnabled=false"
@@ -534,6 +579,9 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		logCategory = "focus"
 		featureEnabled = prefs.FocusTranslateEnabled
 		disabledReason = "focusTranslateEnabled=false"
+	case "prose", "artifact", "title", "subagent", "task":
+		featureEnabled = anyTranslateOn
+		disabledReason = "allTranslateToggles=false"
 	}
 	// Strict server-side gate: when the feature is disabled, perform zero model calls
 	// (req.Force only bypasses failBackoff, except explicit settings connectivity probes).
@@ -786,6 +834,28 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 					if absIdx >= start && absIdx < end && isStepDetailTranslationAcceptable(pending[absIdx].text, tr, targetLang) {
 						accepted[absIdx] = strings.TrimSpace(tr)
 						chunkAccepted++
+					}
+				}
+				// Compact MT models (e.g. Hy-MT2-1.8B) occasionally emit unescaped quotes in multi-item JSON arrays;
+				// retry missing items individually with a direct plain-text translation prompt before giving up.
+				if chunkAccepted < len(chunkTexts) {
+					for relIdx, singleText := range chunkTexts {
+						absIdx := start + relIdx
+						if _, already := accepted[absIdx]; already {
+							continue
+						}
+						singleCtx, singleCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
+						sResp, sModel, sErr := p.CallLSModelResponse(singleCtx, buildSingleItemDirectPrompt(singleText, targetLang, targetLangName), nil)
+						singleCancel()
+						if sErr == nil {
+							usedModel = sModel
+							for _, tr := range parseStepDetailBatchResponse(sResp, 1) {
+								if isStepDetailTranslationAcceptable(singleText, tr, targetLang) {
+									accepted[absIdx] = strings.TrimSpace(tr)
+									chunkAccepted++
+								}
+							}
+						}
 					}
 				}
 				if chunkAccepted == 0 {

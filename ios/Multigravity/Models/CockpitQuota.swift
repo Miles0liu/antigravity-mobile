@@ -177,9 +177,9 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch lower {
         case "gemini-5h", "gemini_5h": return "Gemini"
-        case "gemini-weekly", "gemini_weekly": return String(localized: "Gemini Weekly")
+        case "gemini-weekly", "gemini_weekly": return String(localized: "Gemini · Weekly")
         case "3p-5h", "claude-5h", "claude_5h": return "Claude"
-        case "3p-weekly", "claude-weekly", "claude_weekly": return String(localized: "Claude Weekly")
+        case "3p-weekly", "claude-weekly", "claude_weekly": return String(localized: "Claude · Weekly")
         default:
             if lower.contains("argon") { return "Argon" }
             return raw.trimmingCharacters(in: .whitespacesAndNewlines)

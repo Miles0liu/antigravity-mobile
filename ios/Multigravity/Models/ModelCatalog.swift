@@ -32,7 +32,7 @@ public enum ModelEffortRank: Int, Comparable, Sendable {
         lhs.rawValue < rhs.rawValue
     }
 
-    public var displayLabel: String {
+    public var englishLabel: String {
         switch self {
         case .low: return "Low"
         case .medium: return "Medium"
@@ -41,13 +41,33 @@ public enum ModelEffortRank: Int, Comparable, Sendable {
         }
     }
 
-    public var shortLabel: String {
+    public var displayLabel: String {
+        let lang = AppUILanguage.current
+        guard lang != .en else { return englishLabel }
         switch self {
-        case .low: return "Low"
-        case .medium: return "Med"
-        case .high: return "High"
-        case .extra: return "XHigh"
+        case .low: return "低"
+        case .medium: return "中"
+        case .high: return "高"
+        case .extra:
+            switch lang {
+            case .zhHant: return "極高"
+            case .ja: return "最高"
+            default: return "极高"
+            }
         }
+    }
+
+    public var shortLabel: String {
+        let lang = AppUILanguage.current
+        guard lang != .en else {
+            switch self {
+            case .low: return "Low"
+            case .medium: return "Med"
+            case .high: return "High"
+            case .extra: return "XHigh"
+            }
+        }
+        return displayLabel
     }
 
     public static func parsePure(_ raw: String) -> ModelEffortRank? {
@@ -135,7 +155,14 @@ public struct ModelVariant: Identifiable, Hashable, Sendable {
     }
 
     public var effortDisplayLabel: String {
-        effortRank?.displayLabel ?? label
+        if let rank = effortRank {
+            return rank.displayLabel
+        }
+        let clean = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if AppUILanguage.current != .en && (clean.caseInsensitiveCompare("thinking") == .orderedSame || clean.caseInsensitiveCompare("think") == .orderedSame) {
+            return "思考"
+        }
+        return label
     }
 }
 
@@ -662,7 +689,19 @@ public enum ModelDefaultsLogic {
 
     /// 格式化模型选择器选项展示名：过滤掉 "New" / "Fast" / "Notice" 等冗余特性标签及前导的点符号，保持手机端菜单简洁。
     public static func formatPickerLabel(name: String, tag: String?) -> String {
-        let normalizedName = normalizeDisplayName(name)
+        var normalizedName = normalizeDisplayName(name)
+        if AppUILanguage.current != .en,
+           let openParen = normalizedName.lastIndex(of: "("),
+           normalizedName.hasSuffix(")"),
+           openParen > normalizedName.startIndex {
+            let prefix = String(normalizedName[..<openParen]).trimmingCharacters(in: .whitespaces)
+            let inside = String(normalizedName[normalizedName.index(after: openParen)..<normalizedName.index(before: normalizedName.endIndex)]).trimmingCharacters(in: .whitespaces)
+            if let rank = ModelEffortRank.parsePure(inside) {
+                normalizedName = "\(prefix) (\(rank.displayLabel))"
+            } else if inside.caseInsensitiveCompare("thinking") == .orderedSame || inside.caseInsensitiveCompare("think") == .orderedSame {
+                normalizedName = "\(prefix) (思考)"
+            }
+        }
         guard let tag = tag?.trimmingCharacters(in: .whitespacesAndNewlines),
               !tag.isEmpty,
               !ignoredPickerTags.contains(tag.lowercased()) else {

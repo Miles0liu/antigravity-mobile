@@ -850,6 +850,35 @@ public final class AIAssistManager {
         return hasLower && hasInternalUpper
     }
 
+    private static let nonProseStripPatterns: [NSRegularExpression] = [
+        try? NSRegularExpression(pattern: #"`[^`\n]+`"#),
+        try? NSRegularExpression(pattern: #"\[([^\]]+)\]\([^)\n]+\)"#),
+        try? NSRegularExpression(pattern: #"(?:https?|file|agy|ws|wss)://[^\s)\]>"]+"#, options: [.caseInsensitive]),
+        try? NSRegularExpression(pattern: #"(?:~|\.{1,2})?(?:/[\w.@+\-]+){2,}"#),
+        try? NSRegularExpression(pattern: #"\b[\w.\-]+\.(?:go|swift|ts|tsx|js|jsx|mjs|cjs|py|rs|java|kt|c|cc|cpp|h|hpp|m|mm|json|jsonl|yaml|yml|toml|md|html|css|scss|sql|sh|zsh|pb|proto|plist|xcstrings|xcodeproj)\b"#, options: [.caseInsensitive]),
+        try? NSRegularExpression(pattern: #"\b(?:[a-z]+(?:[A-Z][a-z0-9]+)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+|[a-zA-Z0-9]+_[a-zA-Z0-9_]+)\b"#)
+    ].compactMap { $0 }
+
+    private static let englishGlueRegex = try? NSRegularExpression(
+        pattern: #"\b(?:the|and|for|with|from|into|without|while|when|where|after|before|should|would|could|must|will|can|is|are|was|were|be|been|being|have|has|had|this|that|these|those|not|all|any|each|every|both|between|across|through|during|under|over|about|against|update|updating|fix|fixing|check|checking|run|running|read|reading|write|writing|search|searching|build|building|test|testing|verify|verifying|add|adding|remove|removing|refactor|refactoring|inspect|inspecting|wait|waiting)\b"#,
+        options: [.caseInsensitive]
+    )
+
+    private static func stripNonProseTokens(_ text: String) -> String {
+        var s = text
+        for (idx, re) in nonProseStripPatterns.enumerated() {
+            let range = NSRange(s.startIndex..<s.endIndex, in: s)
+            s = re.stringByReplacingMatches(in: s, range: range, withTemplate: idx == 1 ? "$1" : " ")
+        }
+        return s
+    }
+
+    private static func hasEnglishGlueWords(_ text: String) -> Bool {
+        guard let re = englishGlueRegex else { return false }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return re.firstMatch(in: text, range: range) != nil
+    }
+
     /// Quick client-side check so already-localized Chinese/Japanese text or bare paths/JSON/code tokens never trigger requests.
     public static func needsStepDetailTranslation(_ raw: String) -> Bool {
         let dev = DeviceTitleTargetLanguage.current()
@@ -863,12 +892,13 @@ public final class AIAssistManager {
             return false
         }
 
+        let proseOnly = stripNonProseTokens(t)
         var hanCount = 0
         var kanaCount = 0
         var hangulCount = 0
         var latinCount = 0
         var otherForeignCount = 0
-        for scalar in t.unicodeScalars {
+        for scalar in proseOnly.unicodeScalars {
             let v = scalar.value
             if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
                 hanCount += 1
@@ -895,12 +925,15 @@ public final class AIAssistManager {
             if hanCount > 0 && hanCount * 3 >= (hanCount + latinCount) {
                 return false
             }
+            if hanCount >= 2 && !hasEnglishGlueWords(proseOnly) {
+                return false
+            }
             return latinCount >= 4
         case .japanese:
             if hangulCount >= 2 || otherForeignCount >= 3 {
                 return true
             }
-            if kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) {
+            if kanaCount >= 2 && ((kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
                 return false
             }
             return latinCount >= 4 || hanCount >= 2

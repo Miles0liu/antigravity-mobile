@@ -628,6 +628,7 @@ public struct ConversationListView: View {
         .onChange(of: settings.conversationListOrder) { _, _ in
             conversationDragState.reset()
             viewModel.refreshConversationOrder()
+            viewModel.handleLocalOrderModeChanged()
         }
         .onChange(of: settings.groupConversationsByWorkspace) { _, _ in
             conversationDragState.reset()
@@ -2396,7 +2397,7 @@ public struct ConversationListView: View {
                     .lineLimit(3)
             }
             let isSide = hit.result.isSideQuestion == true || hit.item.isSideQuestion
-            let displayWs = hit.item.isPureChat ? String(localized: "Chat") : hit.item.workspaceName
+            let displayWs = hit.item.isPureChat ? String(localized: "独立会话") : hit.item.workspaceName
             let metaText: String = {
                 if isSide && !displayWs.isEmpty {
                     return "↳ /btw · \(displayWs)"
@@ -3841,7 +3842,7 @@ public struct ConversationListView: View {
                         .lineLimit(1)
                 } else {
                     HStack(spacing: 4) {
-                        Text(item.isPureChat ? String(localized: "Chat") : item.workspaceName)
+                        Text(item.isPureChat ? String(localized: "独立会话") : item.workspaceName)
                             .font(.system(size: 11.5, design: item.isPureChat ? .default : .monospaced))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -4051,7 +4052,7 @@ public struct ConversationListView: View {
                             }
                         }
                     } else {
-                        let displayWs = item.isPureChat ? String(localized: "Chat") : item.workspaceName
+                        let displayWs = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
                         Button {
                             toggleWorkspaceFilter(for: item)
                         } label: {

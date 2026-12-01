@@ -127,7 +127,7 @@ public struct SwarmSheet: View {
 
     private var swarmHeader: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text(snapshot?.title.isEmpty == false ? snapshot!.title : String(localized: "蜂群协同 (Swarm)"))
+            Text(snapshot?.title.isEmpty == false ? snapshot!.title : String(localized: "蜂群协作"))
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(SwarmTheme.ink)
                 .lineLimit(2)
@@ -341,7 +341,7 @@ public struct SwarmSheet: View {
                             Button(action: {
                                 withAnimation(.easeInOut(duration: 0.18)) { showAllRunningTasks = true }
                             }) {
-                                Text("+\(extraRun) more")
+                                Text("还有 \(extraRun) 项")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(SwarmTheme.muted)
                                     .padding(.top, 4)
@@ -374,7 +374,7 @@ public struct SwarmSheet: View {
                                 )
 
                                 HStack(spacing: 4) {
-                                    Text("\(synth.doneCount) of \(synth.totalTasksCount)")
+                                    Text("\(synth.doneCount)/\(synth.totalTasksCount)")
                                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                                         .foregroundColor(SwarmTheme.ink)
                                     Text("tasks done")
@@ -446,7 +446,7 @@ public struct SwarmSheet: View {
                                     Divider()
                                         .overlay(SwarmTheme.border.opacity(0.6))
                                         .padding(.vertical, 2)
-                                    Text("UP NEXT · \(queuedItems.count)")
+                                    Text("待处理 · \(queuedItems.count)")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .tracking(0.5)
                                         .foregroundColor(SwarmTheme.muted)
@@ -494,7 +494,7 @@ public struct SwarmSheet: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(SwarmTheme.warnAmber)
-                            Text("Attention (\(attentions.count))")
+                            Text("需关注 (\(attentions.count))")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(SwarmTheme.ink)
                         }

@@ -34,6 +34,7 @@ public struct ChatView: View {
     @State var previewDraftGallery: ImageGalleryData? = nil
     @State var showAttachmentSheet = false
     @State var showNavigatorSheet = false
+    @State var isOverviewHubExpanded = false
     @State var showMcpSkillsSheet = false
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
@@ -592,24 +593,39 @@ public struct ChatView: View {
                     markChatToolsPermissionTipSeen()
                     showMcpSkillsSheet = true
                 } label: {
-                    Label("打开工具与任务看板", systemImage: "wrench.and.screwdriver")
+                    Label("打开插件与任务中心", systemImage: "puzzlepiece.extension")
                 }
             } label: {
-                let iconName: String = {
-                    if viewModel.hasAnyBackgroundTasks { return "terminal" }
-                    return isTurboPermission ? "bolt.shield.fill" : "wrench.and.screwdriver"
-                }()
-                Image(systemName: iconName)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(isTurboPermission ? .orange : .indigo)
+                let hasLiveHubActivity = !viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || viewModel.isSwarmActive
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: isOverviewHubExpanded ? "sidebar.trailing" : (isTurboPermission ? "bolt.shield.fill" : "sidebar.trailing"))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(isOverviewHubExpanded ? .accentColor : (isTurboPermission ? .orange : .primary))
+                        .frame(width: 28, height: 28)
+                    if hasLiveHubActivity && !isOverviewHubExpanded {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 7, height: 7)
+                            .overlay(
+                                Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.4)
+                            )
+                            .offset(x: 1, y: 2)
+                    }
+                }
             } primaryAction: {
                 dismissToolsPermissionTip()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showMcpSkillsSheet = true
+                if isInputFocused {
+                    isInputFocused = false
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    isOverviewHubExpanded.toggle()
+                }
             }
-            .accessibilityLabel(viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板"))
+            .accessibilityLabel(String(localized: "打开会话概览"))
             .accessibilityValue(viewModel.conversationPermissionLabel)
-            .accessibilityHint(String(localized: "短按打开工具与任务看板，长按切换当前对话审核模式"))
+            .accessibilityHint(String(localized: "轻点展开或收起会话概览浮窗，长按快捷切换审核模式"))
         }
     }
 
@@ -1980,7 +1996,7 @@ struct ContextAuditSheetView: View {
 
                             if let top = breakdown.topConsumers, !top.isEmpty {
                                 Divider()
-                                Text("占用最高步骤 (Top \(top.count))")
+                                Text("占用最高步骤（前 \(top.count) 项）")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.secondary)
                                 ForEach(top) { item in
