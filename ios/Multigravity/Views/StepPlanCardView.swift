@@ -449,13 +449,20 @@ public enum ElapsedTimerFormatter {
         let h = secs / 3600
         let m = (secs % 3600) / 60
         let s = secs % 60
-        if h > 0 {
-            return "\(h)h \(m)m \(s)s"
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant:
+            if h > 0 { return "\(h)时\(m)分\(s)秒" }
+            if m > 0 { return "\(m)分\(s)秒" }
+            return "\(s)秒"
+        case .ja:
+            if h > 0 { return "\(h)時間\(m)分\(s)秒" }
+            if m > 0 { return "\(m)分\(s)秒" }
+            return "\(s)秒"
+        case .en:
+            if h > 0 { return "\(h)h \(m)m \(s)s" }
+            if m > 0 { return "\(m)m \(s)s" }
+            return "\(s)s"
         }
-        if m > 0 {
-            return "\(m)m \(s)s"
-        }
-        return "\(s)s"
     }
 }
 

@@ -88,10 +88,17 @@ extension ChatViewModel {
         let prs = g?.pullRequests ?? []
         hasGitChanges = hasFiles || !prs.isEmpty
         hasUncommittedFiles = hasFiles
+        let commitWord: String = {
+            switch AppUILanguage.current {
+            case .zhHans, .zhHant: return "提交"
+            case .ja: return "コミット"
+            case .en: return "Commit"
+            }
+        }()
         if let firstPR = prs.first, firstPR.number > 0 {
-            gitChipLabel = hasFiles ? "Commit · #\(firstPR.number)" : "PR #\(firstPR.number)"
+            gitChipLabel = hasFiles ? "\(commitWord) · #\(firstPR.number)" : "PR #\(firstPR.number)"
         } else {
-            gitChipLabel = "Commit"
+            gitChipLabel = commitWord
         }
         hasSessionChanges = c?.hasChanges ?? false
     }

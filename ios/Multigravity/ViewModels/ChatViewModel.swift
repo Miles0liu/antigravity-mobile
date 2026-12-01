@@ -520,7 +520,13 @@ public final class ChatViewModel {
     public var hasUncommittedFiles: Bool = false
     public var gitBranch: String? = nil
     public var uncommittedFileCount: Int = 0
-    public var gitChipLabel: String = "Commit"
+    public var gitChipLabel: String = {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "提交"
+        case .ja: return "コミット"
+        case .en: return "Commit"
+        }
+    }()
     public var hasSessionChanges: Bool = false
     public var exportedMarkdownFile: ExportedMarkdownFile? = nil
     /// Antigravity 2.30.0 GetChapterTitles 生成的章节标题缓存（key: "start:end" 或 "start:s"）

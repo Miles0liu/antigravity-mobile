@@ -20,22 +20,48 @@ enum DesktopToolLocale {
 }
 
 enum DesktopToolSummaryFormatter {
+    static func formatSeconds(_ totalSecs: Int) -> String {
+        let clamped = max(1, totalSecs)
+        let m = clamped / 60
+        let s = clamped % 60
+        switch DesktopToolLocale.current {
+        case .zhHans, .zhHant:
+            if m > 0 {
+                return s > 0 ? "\(m)分\(s)秒" : "\(m)分钟"
+            }
+            return "\(clamped)秒"
+        case .ja:
+            if m > 0 {
+                return s > 0 ? "\(m)分\(s)秒" : "\(m)分"
+            }
+            return "\(clamped)秒"
+        case .en:
+            if m > 0 {
+                return s > 0 ? "\(m)m \(s)s" : "\(m)m"
+            }
+            return "\(clamped)s"
+        }
+    }
+
     static func shortThinkingDuration(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
         }
         // Proto3 duration like "14.231s" or "75.4s"
-        if trimmed.hasSuffix("s"), !trimmed.hasSuffix("ms"), !trimmed.contains("m") {
+        if trimmed.hasSuffix("s"), !trimmed.hasSuffix("ms"), !trimmed.contains("m"), !trimmed.contains("h") {
             let numStr = String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces)
             if let secsDouble = Double(numStr) {
-                let totalSecs = max(1, Int(secsDouble.rounded(.down)))
-                if totalSecs >= 60 {
-                    let m = totalSecs / 60
-                    let s = totalSecs % 60
-                    return s > 0 ? "\(m)m \(s)s" : "\(m)m"
-                }
-                return "\(totalSecs)s"
+                return formatSeconds(Int(secsDouble.rounded(.down)))
             }
+        }
+        // Pre-formatted duration like "1m 26s" or "2m"
+        let parts = trimmed.split(separator: " ")
+        if parts.count == 2, parts[0].hasSuffix("m"), parts[1].hasSuffix("s"),
+           let m = Int(parts[0].dropLast()), let s = Int(parts[1].dropLast()) {
+            return formatSeconds(m * 60 + s)
+        }
+        if parts.count == 1, parts[0].hasSuffix("m"), let m = Int(parts[0].dropLast()) {
+            return formatSeconds(m * 60)
         }
         return trimmed
     }
@@ -754,86 +780,40 @@ private struct DesktopThinkingStepRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
-                        isExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(titleText)
-                            .font(.system(size: 12.5, weight: .regular))
-                            .foregroundColor(.secondary)
-                            .opacity(isRunning && shimmerOn ? 0.55 : 1.0)
-                            .animation(
-                                isRunning ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
-                                value: shimmerOn
-                            )
-                            .lineLimit(1)
-
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundColor(.secondary.opacity(0.65))
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 4)
-                    .contentShape(Rectangle())
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                    isExpanded.toggle()
                 }
-                .buttonStyle(.plain)
-
-                if isExpanded && canOfferTranslation {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        if hasAnyTranslation {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                showOriginal.toggle()
-                            }
-                        } else if !isTranslating {
-                            scheduleTranslation(forceManual: true, immediate: true)
-                        }
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            if isTranslating {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .scaleEffect(0.72)
-                                Text(String(localized: "翻译中"))
-                                    .font(.system(size: 10.5, weight: .medium))
-                            } else if hasAnyTranslation {
-                                Image(systemName: "character.bubble.fill")
-                                    .font(.system(size: 9.5))
-                                Text(showOriginal ? String(localized: "看译文") : String(localized: "原文"))
-                                    .font(.system(size: 10.5, weight: .medium))
-                            } else {
-                                Image(systemName: "character.bubble")
-                                    .font(.system(size: 9.5))
-                                Text(String(localized: "翻译"))
-                                    .font(.system(size: 10.5, weight: .medium))
-                            }
-                        }
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundColor(hasAnyTranslation && !showOriginal ? .indigo : .secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(
-                            Capsule()
-                                .fill(hasAnyTranslation && !showOriginal ? Color.indigo.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
+            } label: {
+                HStack(spacing: 5) {
+                    Text(titleText)
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundColor(.secondary)
+                        .opacity(isRunning && shimmerOn ? 0.55 : 1.0)
+                        .animation(
+                            isRunning ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
+                            value: shimmerOn
                         )
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 4)
+                        .lineLimit(1)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.secondary.opacity(0.65))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+
+                    Spacer(minLength: 0)
                 }
+                .padding(.vertical, 4)
+                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             AccordionRevealContainer(isExpanded: isExpanded, topSpacing: 2) {
                 HStack(alignment: .top, spacing: 8) {
                     Rectangle()
-                        .fill((hasAnyTranslation && !showOriginal) ? Color.indigo.opacity(0.45) : Color.secondary.opacity(0.24))
+                        .fill(Color.secondary.opacity(0.24))
                         .frame(width: 1.5)
                         .padding(.vertical, 2)
 
@@ -844,6 +824,18 @@ private struct DesktopThinkingStepRowView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .contextMenu {
+                            if hasAnyTranslation {
+                                Button {
+                                    showOriginal.toggle()
+                                } label: {
+                                    Label(
+                                        showOriginal ? String(localized: "查看译文") : String(localized: "查看原文"),
+                                        systemImage: "character.bubble"
+                                    )
+                                }
+                            }
+                        }
                 }
                 .padding(.leading, 6)
                 .padding(.trailing, 4)
@@ -1143,54 +1135,26 @@ private struct DesktopToolStepRowView: View {
                                 return anyTr ? mapped.joined(separator: "\n\n") : md
                             }()
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                if assist.isStepDetailTranslateActive && AIAssistManager.needsStepDetailTranslation(md) {
-                                    HStack {
-                                        Spacer()
+                            Text(resolvedMd)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .padding(.leading, 8)
+                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contextMenu {
+                                    if hasBodyTr {
                                         Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            if hasBodyTr {
-                                                showOriginalBody.toggle()
-                                            } else if !isTranslatingBody {
-                                                translateMarkdownBody(md, force: true)
-                                            }
+                                            showOriginalBody.toggle()
                                         } label: {
-                                            HStack(spacing: 3) {
-                                                if isTranslatingBody {
-                                                    ProgressView().controlSize(.mini).scaleEffect(0.7)
-                                                    Text(String(localized: "翻译中"))
-                                                } else if hasBodyTr {
-                                                    Image(systemName: "character.bubble.fill")
-                                                    Text(showOriginalBody ? String(localized: "看译文") : String(localized: "原文"))
-                                                } else {
-                                                    Image(systemName: "character.bubble")
-                                                    Text(String(localized: "翻译"))
-                                                }
-                                            }
-                                            .font(.system(size: 10.5, weight: .medium))
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                            .foregroundColor(hasBodyTr && !showOriginalBody ? .indigo : .secondary)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2)
-                                            .background(
-                                                Capsule()
-                                                    .fill(hasBodyTr && !showOriginalBody ? Color.indigo.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
+                                            Label(
+                                                showOriginalBody ? String(localized: "查看译文") : String(localized: "查看原文"),
+                                                systemImage: "character.bubble"
                                             )
                                         }
-                                        .buttonStyle(.plain)
                                     }
                                 }
-
-                                Text(resolvedMd)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .textSelection(.enabled)
-                                    .padding(.leading, 8)
-                                    .padding(.vertical, 4)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
                         }
                         if let err = detail.errorText?.trimmingCharacters(in: .whitespacesAndNewlines), !err.isEmpty {
                             HStack(alignment: .top, spacing: 6) {

@@ -287,6 +287,9 @@ public struct ChatView: View {
                             .readableChatWidth(horizontalSizeClass == .regular)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    floatingActivityHub
+                }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { newHeight in
@@ -762,7 +765,7 @@ public struct ChatView: View {
             .sheet(isPresented: $showAttachmentSheet) {
                 AttachmentPickerSheet(
                     remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
-                    onPhotosPicked: { assets in handlePickedAssets(assets) },
+                    onPhotosPicked: { images in handlePickedImages(images) },
                     onOpenAudioRecorder: {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
                     },

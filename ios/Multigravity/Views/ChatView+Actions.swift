@@ -1,7 +1,6 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
-import Photos
 import VisionKit
 
 extension ChatView {
@@ -65,14 +64,12 @@ extension ChatView {
         }
     }
     
-    /// Converts the photos picked in the "+" panel and adds them to the draft.
-    func handlePickedAssets(_ assets: [PHAsset]) {
-        Task {
-            let images = await PhotoAssetLoader.loadImages(assets)
-            let compressed = images.compactMap { compressAndResizeImage($0) }
-            guard !compressed.isEmpty else { return }
-            viewModel.appendDraftImages(compressed)
-        }
+    /// Compresses and adds privacy-picked UIImage items to the current draft.
+    func handlePickedImages(_ images: [UIImage]) {
+        let compressed = images.compactMap { compressAndResizeImage($0) }
+        guard !compressed.isEmpty else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        viewModel.appendDraftImages(compressed)
     }
     
     func removeImage(at index: Int) {

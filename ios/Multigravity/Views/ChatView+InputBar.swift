@@ -67,7 +67,7 @@ extension ChatView {
                                 Image(systemName: "play.fill")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.white)
-                                Text("Continue")
+                                Text(AppUILanguage.current == .en ? "Continue" : (AppUILanguage.current == .ja ? "続行" : (AppUILanguage.current == .zhHant ? "繼續" : "继续")))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.white)
                             }
@@ -94,7 +94,7 @@ extension ChatView {
                                 Image(systemName: "play.fill")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.white)
-                                Text("Proceed")
+                                Text(AppUILanguage.current == .en ? "Proceed" : (AppUILanguage.current == .ja ? "実行" : (AppUILanguage.current == .zhHant ? "繼續執行" : "继续执行")))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.white)
                             }

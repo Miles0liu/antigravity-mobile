@@ -258,21 +258,30 @@ public struct SubagentReadOnlyBar: View {
 /// 消息流里内联的子代理卡片（对齐桌面端）：显示角色、类型、状态，点一下进入子会话（只读）。
 public struct SubagentInlineCardView: View {
     public let item: SubagentItem
+    @State private var translatedDisplayName: String? = nil
 
     public init(item: SubagentItem) {
         self.item = item
+    }
+
+    private var resolvedDisplayName: String {
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.displayName }
+        if let tr = translatedDisplayName ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "title", text: item.displayName) {
+            return tr
+        }
+        return item.displayName
     }
 
     public var body: some View {
         let card = HStack(spacing: 10) {
             statusIcon
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayName)
+                Text(resolvedDisplayName)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(item.isGone ? .secondary : .primary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    if let t = item.typeName, !t.isEmpty, t != item.displayName {
+                    if let t = SubagentTypeLocalizer.badge(for: item.typeName, displayName: resolvedDisplayName) {
                         Text(t)
                     }
                     if let model = item.modelBadgeText, !model.isEmpty {
@@ -306,6 +315,23 @@ public struct SubagentInlineCardView: View {
                 .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .contentShape(Rectangle())
+        .task(id: "\(item.id)|\(item.displayName)|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            let assist = AIAssistManager.shared
+            guard assist.isAnyContentTranslateActive,
+                  AIAssistManager.needsStepDetailTranslation(item.displayName) else { return }
+            if let hit = assist.cachedStepDetailTranslation(kind: "title", text: item.displayName) {
+                translatedDisplayName = hit
+                return
+            }
+            let res = await assist.translateStepDetailsOnDemand(
+                items: [(id: "sa", kind: "title", text: item.displayName)],
+                sourceModule: "ios.subagent_inline",
+                allowAnyContentGate: true
+            )
+            if let tr = res["sa"] {
+                translatedDisplayName = tr
+            }
+        }
 
         if item.isGone {
             card

@@ -485,7 +485,7 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 		return nil
 	}
 	prefs := p.AIAssistPrefs()
-	if !prefs.StepPlanTranslateEnabled && !prefs.FocusTranslateEnabled {
+	if !prefs.StepPlanTranslateEnabled && !prefs.FocusTranslateEnabled && !prefs.TitleTranslateEnabled {
 		return nil
 	}
 	if !p.IsAIAssistAvailable() {
@@ -502,6 +502,15 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 		tr = strings.TrimSpace(tr)
 		if orig != "" && tr != "" && tr != orig {
 			applied[orig] = tr
+		}
+	}
+
+	if prefs.TitleTranslateEnabled {
+		if dt := strings.TrimSpace(details.Title); dt != "" {
+			if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, dt); hit && tr != "" {
+				recordApplied(dt, tr)
+				details.Title = tr
+			}
 		}
 	}
 
@@ -563,6 +572,103 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 				}
 			}
 		}
+
+		// Also apply cached translations to RunningTasks ToolSummary, Subagent Role, and SideQuestion Title.
+		if len(details.RunningTasks) > 0 {
+			var rtCopy []RunningTaskItem
+			for i, rt := range details.RunningTasks {
+				ts := strings.TrimSpace(rt.ToolSummary)
+				if ts == "" {
+					continue
+				}
+				if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, ts); ok && tr != "" {
+					recordApplied(ts, tr)
+					if tr != ts {
+						if rtCopy == nil {
+							rtCopy = make([]RunningTaskItem, len(details.RunningTasks))
+							copy(rtCopy, details.RunningTasks)
+						}
+						rtCopy[i].ToolSummary = tr
+					}
+				}
+			}
+			if rtCopy != nil {
+				details.RunningTasks = rtCopy
+			}
+		}
+
+		if len(details.Subagents) > 0 {
+			var saCopy []SubagentItem
+			for i, sa := range details.Subagents {
+				rl := strings.TrimSpace(sa.Role)
+				if rl == "" {
+					continue
+				}
+				if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, rl); ok && tr != "" {
+					recordApplied(rl, tr)
+					if tr != rl {
+						if saCopy == nil {
+							saCopy = make([]SubagentItem, len(details.Subagents))
+							copy(saCopy, details.Subagents)
+						}
+						saCopy[i].Role = tr
+					}
+				}
+			}
+			if saCopy != nil {
+				details.Subagents = saCopy
+			}
+		}
+
+		for i := range details.AllMessages {
+			sa := details.AllMessages[i].Subagent
+			if sa == nil {
+				continue
+			}
+			rl := strings.TrimSpace(sa.Role)
+			if rl == "" {
+				continue
+			}
+			if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, rl); ok && tr != "" {
+				recordApplied(rl, tr)
+				if tr != rl {
+					mc := ensureMsgsCopy()
+					saClone := *mc[i].Subagent
+					saClone.Role = tr
+					mc[i].Subagent = &saClone
+				}
+			}
+		}
+
+		if sr := strings.TrimSpace(details.SubagentRole); sr != "" {
+			if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, sr); ok && tr != "" && tr != sr {
+				recordApplied(sr, tr)
+				details.SubagentRole = tr
+			}
+		}
+
+		if len(details.SideQuestions) > 0 {
+			var sqCopy []SideQuestionCardItem
+			for i, sq := range details.SideQuestions {
+				st := strings.TrimSpace(sq.Title)
+				if st == "" {
+					continue
+				}
+				if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, st); ok && tr != "" {
+					recordApplied(st, tr)
+					if tr != st {
+						if sqCopy == nil {
+							sqCopy = make([]SideQuestionCardItem, len(details.SideQuestions))
+							copy(sqCopy, details.SideQuestions)
+						}
+						sqCopy[i].Title = tr
+					}
+				}
+			}
+			if sqCopy != nil {
+				details.SideQuestions = sqCopy
+			}
+		}
 	}
 
 	if msgsCopy != nil {
@@ -571,39 +677,64 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 
 	// 3. Schedule asynchronous translations for uncached recent items (bounded to prevent history storms).
 	if allowSchedule {
-		if prefs.StepPlanTranslateEnabled {
+		if prefs.StepPlanTranslateEnabled || prefs.TitleTranslateEnabled {
 			var missingSteps []string
 			seenStep := make(map[string]bool)
-			collectPlan := func(plan *StepPlanItem) {
-				if plan == nil {
+			addAuxStepPhrase := func(raw string) {
+				orig := strings.TrimSpace(raw)
+				if orig == "" || len(missingSteps) >= liveTextMaxStepBatchItems {
 					return
 				}
-				for _, it := range plan.Items {
-					orig := strings.TrimSpace(it.Title)
-					if orig == "" || len(missingSteps) >= liveTextMaxStepBatchItems {
-						continue
-					}
-					norm := normalizeLiveTextKey(orig)
-					if seenStep[norm] {
-						continue
-					}
-					seenStep[norm] = true
-					if !liveTextNeedsTranslation(orig, targetLang) {
-						continue
-					}
-					if _, cached := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, orig); cached {
-						continue
-					}
-					missingSteps = append(missingSteps, orig)
+				norm := normalizeLiveTextKey(orig)
+				if seenStep[norm] {
+					return
+				}
+				seenStep[norm] = true
+				if !liveTextNeedsTranslation(orig, targetLang) {
+					return
+				}
+				if _, cached := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, orig); cached {
+					return
+				}
+				missingSteps = append(missingSteps, orig)
+			}
+			if prefs.TitleTranslateEnabled {
+				if dt := strings.TrimSpace(details.Title); dt != "" && titleNeedsTranslation(dt, targetLang) {
+					addAuxStepPhrase(dt)
 				}
 			}
-			collectPlan(details.ActivePlan)
-			startIdx := len(stepPlanIndices) - liveTextRecentPlansToSchedule
-			if startIdx < 0 {
-				startIdx = 0
-			}
-			for _, msgIdx := range stepPlanIndices[startIdx:] {
-				collectPlan(details.AllMessages[msgIdx].StepPlan)
+			if prefs.StepPlanTranslateEnabled {
+				collectPlan := func(plan *StepPlanItem) {
+					if plan == nil {
+						return
+					}
+					for _, it := range plan.Items {
+						addAuxStepPhrase(it.Title)
+					}
+				}
+				collectPlan(details.ActivePlan)
+				startIdx := len(stepPlanIndices) - liveTextRecentPlansToSchedule
+				if startIdx < 0 {
+					startIdx = 0
+				}
+				for _, msgIdx := range stepPlanIndices[startIdx:] {
+					collectPlan(details.AllMessages[msgIdx].StepPlan)
+				}
+				for _, rt := range details.RunningTasks {
+					addAuxStepPhrase(rt.ToolSummary)
+				}
+				for _, sa := range details.Subagents {
+					addAuxStepPhrase(sa.Role)
+				}
+				for i := len(details.AllMessages) - 1; i >= 0 && len(missingSteps) < liveTextMaxStepBatchItems; i-- {
+					if details.AllMessages[i].Subagent != nil {
+						addAuxStepPhrase(details.AllMessages[i].Subagent.Role)
+					}
+				}
+				addAuxStepPhrase(details.SubagentRole)
+				for _, sq := range details.SideQuestions {
+					addAuxStepPhrase(sq.Title)
+				}
 			}
 			if len(missingSteps) > 0 {
 				p.scheduleStepPlanTranslationBatch(cascadeID, missingSteps, targetLang, targetLangName)
@@ -697,43 +828,6 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 		}()
 
 		startedAt := time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), liveTextBatchTimeout)
-		defer cancel()
-
-		prompt := buildStepPlanBatchTranslatePrompt(toTranslate, targetLang, targetLangName)
-		rawResp, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
-		if err != nil {
-			slog.Debug("[LiveTextTranslate] step batch failed", "cascade_id", shortCascadeID(cascadeID), "count", len(toTranslate), "err", err)
-			engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
-			var errSamples []TranslationLogSample
-			for i := 0; i < len(toTranslate) && i < translationLogMaxSamples; i++ {
-				errSamples = append(errSamples, TranslationLogSample{Source: toTranslate[i]})
-			}
-			p.recordTranslationLog(TranslationLogEntry{
-				Client:     "gateway",
-				Module:     "gateway.step_plan_live",
-				Category:   "step_plan",
-				Kind:       liveTextKindStep,
-				CascadeID:  cascadeID,
-				TargetLang: targetLang,
-				EngineMode: engMode,
-				Provider:   prov,
-				Model:      mdl,
-				Status:     "error",
-				Requested:  len(toTranslate),
-				DurationMs: time.Since(startedAt).Milliseconds(),
-				Error:      err.Error(),
-				Samples:    errSamples,
-			})
-			lt.mu.Lock()
-			backoffUntil := time.Now().Add(liveTextFailBackoff)
-			for _, k := range toKeys {
-				lt.failBackoff[k] = backoffUntil
-			}
-			lt.mu.Unlock()
-			return
-		}
-
 		accepted := make(map[int]string, len(toTranslate))
 		extractBatch := func(resp string, indices []int) {
 			parsed, parseErr := parseBatchTitleJSON(resp)
@@ -757,11 +851,64 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			}
 		}
 
-		allIdx := make([]int, len(toTranslate))
-		for i := range toTranslate {
-			allIdx[i] = i
+		const maxLiveChunk = 6
+		var usedModel AIAssistModelInfo
+		var lastCallErr error
+		for start := 0; start < len(toTranslate); start += maxLiveChunk {
+			end := start + maxLiveChunk
+			if end > len(toTranslate) {
+				end = len(toTranslate)
+			}
+			chunkItems := toTranslate[start:end]
+			chunkIdx := make([]int, len(chunkItems))
+			for j := range chunkItems {
+				chunkIdx[j] = start + j
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), liveTextBatchTimeout)
+			prompt := buildStepPlanBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
+			rawResp, mdlSpec, err := p.CallLSModelResponse(ctx, prompt, nil)
+			cancel()
+			if mdlSpec.ID != "" {
+				usedModel = mdlSpec
+			}
+			if err != nil {
+				lastCallErr = err
+				continue
+			}
+			extractBatch(rawResp, chunkIdx)
 		}
-		extractBatch(rawResp, allIdx)
+
+		if len(accepted) == 0 && lastCallErr != nil {
+			slog.Debug("[LiveTextTranslate] step batch failed", "cascade_id", shortCascadeID(cascadeID), "count", len(toTranslate), "err", lastCallErr)
+			engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+			var errSamples []TranslationLogSample
+			for i := 0; i < len(toTranslate) && i < translationLogMaxSamples; i++ {
+				errSamples = append(errSamples, TranslationLogSample{Source: toTranslate[i]})
+			}
+			p.recordTranslationLog(TranslationLogEntry{
+				Client:     "gateway",
+				Module:     "gateway.step_plan_live",
+				Category:   "step_plan",
+				Kind:       liveTextKindStep,
+				CascadeID:  cascadeID,
+				TargetLang: targetLang,
+				EngineMode: engMode,
+				Provider:   prov,
+				Model:      mdl,
+				Status:     "error",
+				Requested:  len(toTranslate),
+				DurationMs: time.Since(startedAt).Milliseconds(),
+				Error:      lastCallErr.Error(),
+				Samples:    errSamples,
+			})
+			lt.mu.Lock()
+			backoffUntil := time.Now().Add(liveTextFailBackoff)
+			for _, k := range toKeys {
+				lt.failBackoff[k] = backoffUntil
+			}
+			lt.mu.Unlock()
+			return
+		}
 
 		var missingIdx []int
 		for i := range toTranslate {
@@ -769,19 +916,20 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 				missingIdx = append(missingIdx, i)
 			}
 		}
-		if len(missingIdx) > 0 {
-			if fbModel := p.ResolveAIAssistFallbackModel(ctx, usedModel.Enum); fbModel != nil {
+		if len(missingIdx) > 0 && len(missingIdx) <= maxLiveChunk {
+			fbCtx, fbCancel := context.WithTimeout(context.Background(), liveTextBatchTimeout)
+			fbModel := p.ResolveAIAssistFallbackModel(fbCtx, usedModel.Enum)
+			if fbModel != nil {
 				subItems := make([]string, len(missingIdx))
 				for j, idx := range missingIdx {
 					subItems[j] = toTranslate[idx]
 				}
-				fbCtx, fbCancel := context.WithTimeout(context.Background(), liveTextBatchTimeout)
 				fbResp, _, fbErr := p.CallLSModelResponse(fbCtx, buildStepPlanBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
-				fbCancel()
 				if fbErr == nil {
 					extractBatch(fbResp, missingIdx)
 				}
 			}
+			fbCancel()
 		}
 
 		updated := false
@@ -834,12 +982,91 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			Samples:    samples,
 		})
 
-		if updated && cascadeID != "" {
-			p.notifyStreamTouch(cascadeID)
+		if updated {
+			if cascadeID != "" {
+				p.notifyStreamTouch(cascadeID)
+			} else {
+				p.events.observe(uint64(time.Now().UnixNano()))
+			}
+			p.events.requestCheck()
 		}
 	}()
 
 	return waitChs
+}
+
+// ApplyLiveSummaryTitleTranslations overlays read-only cached translations onto non-archived English
+// conversation summaries (including /btw side-questions and auto-truncated titles) without mutating
+// historical upstream .pbtxt files, and schedules uncached titles via liveTextTranslator.
+func (p *Proxy) ApplyLiveSummaryTitleTranslations(summaries map[string]map[string]interface{}) {
+	if p == nil || len(summaries) == 0 {
+		return
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.TitleTranslateEnabled || !p.IsAIAssistAvailable() {
+		return
+	}
+	targetLang, targetLangName := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
+	if isEnglishLangTag(targetLang) {
+		return
+	}
+
+	var missing []string
+	seen := make(map[string]bool)
+
+	for _, s := range summaries {
+		if s == nil || isSummaryArchived(s) {
+			continue
+		}
+		var ann map[string]interface{}
+		var annTitle string
+		if a, ok := s["annotations"].(map[string]interface{}); ok && a != nil {
+			ann = a
+			if t, ok := a["title"].(string); ok {
+				annTitle = strings.TrimSpace(t)
+			}
+		}
+		summaryTitle, _ := s["summary"].(string)
+		summaryTitle = strings.TrimSpace(summaryTitle)
+
+		isSideQ, _ := s["isSideQuestion"].(bool)
+		isTruncated := isAutoTruncatedSummaryTitle(annTitle, summaryTitle)
+
+		// Respect explicit custom renames on regular conversations.
+		if !isSideQ && annTitle != "" && summaryTitle != "" && annTitle != summaryTitle && !isTruncated {
+			continue
+		}
+
+		effective := annTitle
+		if effective == "" || isTruncated {
+			effective = summaryTitle
+		}
+		if effective == "" || !titleNeedsTranslation(effective, targetLang) {
+			continue
+		}
+
+		if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, effective); hit && tr != "" {
+			if ann == nil {
+				ann = make(map[string]interface{})
+			}
+			ann["title"] = tr
+			s["annotations"] = ann
+			s["summary"] = tr
+			continue
+		}
+
+		if len(missing) < liveTextMaxStepBatchItems {
+			norm := normalizeLiveTextKey(effective)
+			if !seen[norm] {
+				seen[norm] = true
+				missing = append(missing, effective)
+			}
+		}
+	}
+
+	if len(missing) > 0 {
+		p.scheduleStepPlanTranslationBatch("", missing, targetLang, targetLangName)
+	}
 }
 
 // scheduleFocusTranslation starts a single-flight GetModelResponse call for a single focus phrase

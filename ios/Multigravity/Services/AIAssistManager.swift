@@ -366,9 +366,9 @@ public final class AIAssistManager {
     @ObservationIgnored private var remoteModelsFetchGen: UInt64 = 0
     @ObservationIgnored private var stepDetailCache: [String: String] = [:]
     @ObservationIgnored private var stepDetailCacheOrder: [String] = []
-    private static let stepDetailCacheMaxEntries = 400
-    private static let stepDetailChunkMaxItems = 12
-    private static let stepDetailChunkMaxChars = 6500
+    private static let stepDetailCacheMaxEntries = 1200
+    private static let stepDetailChunkMaxItems = 4
+    private static let stepDetailChunkMaxChars = 2400
 
     private init() {}
 
@@ -465,6 +465,16 @@ public final class AIAssistManager {
             && shouldShowSmartTranslation
             && isAvailable
             && prefs.stepDetailTranslateEnabled
+    }
+
+    /// Gate for seamless prose auto-translation across agent replies, inline thoughts, and Markdown artifact viewers.
+    public var isAnyContentTranslateActive: Bool {
+        let settings = AppSettings.shared
+        return !settings.isDemoMode
+            && settings.isPaired
+            && shouldShowSmartTranslation
+            && isAvailable
+            && (prefs.stepDetailTranslateEnabled || prefs.liveStatusTranslateEnabled || prefs.titleTranslateEnabled)
     }
 
     public func resetForGatewaySwitch() {
@@ -907,15 +917,17 @@ public final class AIAssistManager {
         stepDetailCache[detailCacheKey(kind: kind, text: text)]
     }
 
-    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block.
+    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block or views English prose.
     /// Hits local SHA-256 memory cache first and chunks uncached items safely within gateway payload caps.
     public func translateStepDetailsOnDemand(
         items: [(id: String, kind: String, text: String)],
         force: Bool = false,
         sourceModule: String? = nil,
-        cascadeId: String? = nil
+        cascadeId: String? = nil,
+        allowAnyContentGate: Bool = false
     ) async -> [String: String] {
-        guard isStepDetailTranslateActive else { return [:] }
+        let gateOpen = allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
+        guard gateOpen else { return [:] }
 
         var resolved: [String: String] = [:]
         var uncachedEntries: [(id: String, kind: String, text: String, cacheKey: String)] = []
@@ -924,7 +936,7 @@ public final class AIAssistManager {
             let clean = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard Self.needsStepDetailTranslation(clean) else { continue }
             let cKey = detailCacheKey(kind: entry.kind, text: clean)
-            if let hit = stepDetailCache[cKey] {
+            if !force, let hit = stepDetailCache[cKey] {
                 resolved[entry.id] = hit
             } else {
                 uncachedEntries.append((id: entry.id, kind: entry.kind, text: clean, cacheKey: cKey))
@@ -933,7 +945,7 @@ public final class AIAssistManager {
 
         guard !uncachedEntries.isEmpty else { return resolved }
 
-        // Split into safe chunks (<= 12 items and <= 6500 chars per request) to stay well below 128KiB & 8000-rune gateway caps.
+        // Split into compact chunks (<= 4 items and <= 2400 chars per request) for reliable sub-second local LLM batching.
         var chunks: [[(id: String, kind: String, text: String, cacheKey: String)]] = []
         var curChunk: [(id: String, kind: String, text: String, cacheKey: String)] = []
         var curChars = 0
@@ -956,7 +968,8 @@ public final class AIAssistManager {
         }
 
         for chunk in chunks {
-            guard !Task.isCancelled, isStepDetailTranslateActive else { break }
+            let stillOpen = allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
+            guard !Task.isCancelled, stillOpen else { break }
             guard var req = makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
                 break
             }
@@ -999,6 +1012,239 @@ public final class AIAssistManager {
             }
         }
         return resolved
+    }
+
+    private enum MarkdownLinePlan {
+        case passthrough(String)
+        case proseLine(prefix: String, id: String, core: String, original: String)
+        case tableRow(indent: String, cells: [(id: String?, raw: String)], original: String)
+    }
+
+    private static func splitMarkdownPrefixAndCore(_ line: String) -> (prefix: String, core: String) {
+        var idx = line.startIndex
+        let end = line.endIndex
+
+        func consumeSpaces() {
+            while idx < end && (line[idx] == " " || line[idx] == "\t") {
+                idx = line.index(after: idx)
+            }
+        }
+
+        consumeSpaces()
+
+        // Blockquotes: one or more leading `>` markers
+        while idx < end && line[idx] == ">" {
+            idx = line.index(after: idx)
+            consumeSpaces()
+        }
+
+        // ATX Heading: `#`..`######` followed by space
+        var hashEnd = idx
+        var hashCount = 0
+        while hashEnd < end && line[hashEnd] == "#" && hashCount < 6 {
+            hashEnd = line.index(after: hashEnd)
+            hashCount += 1
+        }
+        if hashCount > 0 && hashEnd < end && (line[hashEnd] == " " || line[hashEnd] == "\t") {
+            idx = hashEnd
+            consumeSpaces()
+            return (String(line[..<idx]), String(line[idx...]))
+        }
+
+        // Unordered list (`- `, `* `, `+ `) + optional task checkbox (`[ ] `, `[x] `)
+        if idx < end && (line[idx] == "-" || line[idx] == "*" || line[idx] == "+") {
+            let next = line.index(after: idx)
+            if next < end && (line[next] == " " || line[next] == "\t") {
+                idx = next
+                consumeSpaces()
+                let rem = line[idx...]
+                if rem.hasPrefix("[ ] ") || rem.hasPrefix("[x] ") || rem.hasPrefix("[X] ") {
+                    idx = line.index(idx, offsetBy: 4)
+                    consumeSpaces()
+                }
+                return (String(line[..<idx]), String(line[idx...]))
+            }
+        }
+
+        // Ordered list (`1. ` or `1) `)
+        var numEnd = idx
+        var digitCount = 0
+        while numEnd < end && line[numEnd].isNumber && digitCount < 6 {
+            numEnd = line.index(after: numEnd)
+            digitCount += 1
+        }
+        if digitCount > 0 && numEnd < end && (line[numEnd] == "." || line[numEnd] == ")") {
+            let afterPunct = line.index(after: numEnd)
+            if afterPunct < end && (line[afterPunct] == " " || line[afterPunct] == "\t") {
+                idx = afterPunct
+                consumeSpaces()
+                return (String(line[..<idx]), String(line[idx...]))
+            }
+        }
+
+        return (String(line[..<idx]), String(line[idx...]))
+    }
+
+    private static func buildMarkdownLinePlans(_ markdown: String) -> (plans: [MarkdownLinePlan], items: [(id: String, text: String)]) {
+        let rawLines = markdown.components(separatedBy: "\n")
+        var plans: [MarkdownLinePlan] = []
+        plans.reserveCapacity(rawLines.count)
+        var items: [(id: String, text: String)] = []
+
+        var inFence = false
+        var activeFence = ""
+
+        for (lineIdx, line) in rawLines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                let marker = trimmed.hasPrefix("```") ? "```" : "~~~"
+                if !inFence {
+                    inFence = true
+                    activeFence = marker
+                } else if trimmed.hasPrefix(activeFence) {
+                    inFence = false
+                    activeFence = ""
+                }
+                plans.append(.passthrough(line))
+                continue
+            }
+            if inFence || trimmed.isEmpty {
+                plans.append(.passthrough(line))
+                continue
+            }
+            // Horizontal rules (`---`, `***`, `___`) or standalone Markdown images
+            if trimmed.count >= 3
+                && trimmed.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" || $0 == " " })
+                && !trimmed.contains(where: { $0.isLetter || $0.isNumber }) {
+                plans.append(.passthrough(line))
+                continue
+            }
+            if trimmed.hasPrefix("![") && trimmed.hasSuffix(")") {
+                plans.append(.passthrough(line))
+                continue
+            }
+
+            // Markdown table rows (`| col1 | col2 |`)
+            if trimmed.hasPrefix("|") && trimmed.hasSuffix("|") && trimmed.count >= 3 {
+                let escaped = trimmed.replacingOccurrences(of: "\\|", with: "\u{E000}")
+                var rawParts = escaped.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                if !rawParts.isEmpty { rawParts.removeFirst() }
+                if !rawParts.isEmpty { rawParts.removeLast() }
+                let isSeparator = !rawParts.isEmpty && rawParts.allSatisfy { part in
+                    let s = part.trimmingCharacters(in: .whitespaces)
+                    return !s.isEmpty && s.allSatisfy({ $0 == "-" || $0 == ":" || $0 == " " })
+                }
+                if isSeparator {
+                    plans.append(.passthrough(line))
+                    continue
+                }
+                let leadingIndent = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
+                var cellEntries: [(id: String?, raw: String)] = []
+                var rowHasTranslatable = false
+                for (colIdx, rawPart) in rawParts.enumerated() {
+                    let restored = rawPart.replacingOccurrences(of: "\u{E000}", with: "\\|")
+                    let cleanCell = restored.trimmingCharacters(in: .whitespaces)
+                    if needsStepDetailTranslation(cleanCell) {
+                        let cid = "tc_\(lineIdx)_\(colIdx)"
+                        cellEntries.append((id: cid, raw: cleanCell))
+                        items.append((id: cid, text: cleanCell))
+                        rowHasTranslatable = true
+                    } else {
+                        cellEntries.append((id: nil, raw: cleanCell))
+                    }
+                }
+                if rowHasTranslatable {
+                    plans.append(.tableRow(indent: leadingIndent, cells: cellEntries, original: line))
+                } else {
+                    plans.append(.passthrough(line))
+                }
+                continue
+            }
+
+            let (prefix, core) = splitMarkdownPrefixAndCore(line)
+            let cleanCore = core.trimmingCharacters(in: .whitespacesAndNewlines)
+            if needsStepDetailTranslation(cleanCore) {
+                let lid = "ln_\(lineIdx)"
+                plans.append(.proseLine(prefix: prefix, id: lid, core: cleanCore, original: line))
+                items.append((id: lid, text: cleanCore))
+            } else {
+                plans.append(.passthrough(line))
+            }
+        }
+        return (plans, items)
+    }
+
+    private static func assembleMarkdownPlans(_ plans: [MarkdownLinePlan], resolved: [String: String]) -> String? {
+        var anyApplied = false
+        var outLines: [String] = []
+        outLines.reserveCapacity(plans.count)
+        for plan in plans {
+            switch plan {
+            case .passthrough(let line):
+                outLines.append(line)
+            case .proseLine(let prefix, let id, _, let original):
+                if let tr = resolved[id]?.trimmingCharacters(in: .whitespacesAndNewlines), !tr.isEmpty {
+                    outLines.append(prefix + tr)
+                    anyApplied = true
+                } else {
+                    outLines.append(original)
+                }
+            case .tableRow(let indent, let cells, let original):
+                var rowApplied = false
+                let rendered = cells.map { cell -> String in
+                    if let cid = cell.id, let tr = resolved[cid]?.trimmingCharacters(in: .whitespacesAndNewlines), !tr.isEmpty {
+                        rowApplied = true
+                        return tr.replacingOccurrences(of: "|", with: "\\|")
+                    }
+                    return cell.raw
+                }
+                if rowApplied {
+                    anyApplied = true
+                    outLines.append("\(indent)| " + rendered.joined(separator: " | ") + " |")
+                } else {
+                    outLines.append(original)
+                }
+            }
+        }
+        return anyApplied ? outLines.joined(separator: "\n") : nil
+    }
+
+    /// Synchronous 0ms cache lookup for Markdown prose so LazyVStack cells render already-translated bubbles without flashing English.
+    public func cachedMarkdownProseTranslation(_ markdown: String, kind: String = "prose") -> String? {
+        guard isAnyContentTranslateActive else { return nil }
+        let (plans, items) = Self.buildMarkdownLinePlans(markdown)
+        guard !items.isEmpty else { return nil }
+        var resolved: [String: String] = [:]
+        for item in items {
+            if let hit = cachedStepDetailTranslation(kind: kind, text: item.text) {
+                resolved[item.id] = hit
+            }
+        }
+        guard !resolved.isEmpty else { return nil }
+        return Self.assembleMarkdownPlans(plans, resolved: resolved)
+    }
+
+    /// Translates Markdown prose line-by-line / cell-by-cell while preserving fenced code blocks, headings, lists, and table layout.
+    public func translateMarkdownProseOnDemand(
+        _ markdown: String,
+        kind: String = "prose",
+        sourceModule: String,
+        cascadeId: String? = nil,
+        force: Bool = false
+    ) async -> String? {
+        guard isAnyContentTranslateActive else { return nil }
+        let (plans, items) = Self.buildMarkdownLinePlans(markdown)
+        guard !items.isEmpty else { return nil }
+        let reqItems = items.map { (id: $0.id, kind: kind, text: $0.text) }
+        let resolved = await translateStepDetailsOnDemand(
+            items: reqItems,
+            force: force,
+            sourceModule: sourceModule,
+            cascadeId: cascadeId,
+            allowAnyContentGate: true
+        )
+        guard !resolved.isEmpty else { return nil }
+        return Self.assembleMarkdownPlans(plans, resolved: resolved)
     }
 
     public func setNextPromptEnabled(_ enabled: Bool) async {

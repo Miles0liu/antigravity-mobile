@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -372,40 +373,86 @@ func parseStepDetailBatchResponse(raw string, expectedCount int) map[int]string 
 		I int    `json:"i"`
 		T string `json:"t"`
 	}
-	if err := json.Unmarshal([]byte(jsonSlice), &arr); err != nil {
-		// Accept flat JSON string arrays ["...", "..."] emitted by lightweight local translation models (e.g. Hy-MT2-1.8B)
-		var strArr []string
-		if sErr := json.Unmarshal([]byte(jsonSlice), &strArr); sErr == nil && len(strArr) == expectedCount && expectedCount > 0 {
-			out := make(map[int]string, len(strArr))
-			for idx, rawItem := range strArr {
-				if t := strings.TrimSpace(rawItem); t != "" {
-					out[idx] = t
+	if err := json.Unmarshal([]byte(jsonSlice), &arr); err == nil && len(arr) > 0 {
+		out := make(map[int]string, len(arr))
+		for _, item := range arr {
+			t := strings.TrimSpace(item.T)
+			if item.I >= 0 && item.I < expectedCount && t != "" {
+				out[item.I] = t
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+
+	// Accept flat JSON string arrays ["...", "..."] emitted by lightweight local translation models (e.g. Hy-MT2-1.8B)
+	var strArr []string
+	if sErr := json.Unmarshal([]byte(jsonSlice), &strArr); sErr == nil && len(strArr) == expectedCount && expectedCount > 0 {
+		out := make(map[int]string, len(strArr))
+		for idx, rawItem := range strArr {
+			if t := strings.TrimSpace(rawItem); t != "" {
+				out[idx] = t
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+
+	// Accept {"0":"...","1":"..."} or comma-separated {"i":0,"t":"..."},{"i":1,"t":"..."} / {"1":"..."},{"2":"..."}
+	if braceStart := strings.IndexByte(cleaned, '{'); braceStart >= 0 {
+		if braceEnd := strings.LastIndexByte(cleaned, '}'); braceEnd > braceStart {
+			objPart := cleaned[braceStart : braceEnd+1]
+			wrapped := "[" + strings.ReplaceAll(objPart, "}\n{", "},{") + "]"
+			var objList []map[string]interface{}
+			if oErr := json.Unmarshal([]byte(wrapped), &objList); oErr == nil && len(objList) > 0 {
+				out := make(map[int]string, expectedCount)
+				for pos, m := range objList {
+					if iVal, hasI := m["i"]; hasI {
+						if tVal, hasT := m["t"]; hasT {
+							if idxNum, nErr := strconv.Atoi(fmt.Sprintf("%v", iVal)); nErr == nil && idxNum >= 0 && idxNum < expectedCount {
+								if tStr := strings.TrimSpace(fmt.Sprintf("%v", tVal)); tStr != "" {
+									out[idxNum] = tStr
+								}
+							}
+							continue
+						}
+					}
+					for k, v := range m {
+						sVal, ok := v.(string)
+						if !ok || strings.TrimSpace(sVal) == "" {
+							continue
+						}
+						if idxNum, nErr := strconv.Atoi(k); nErr == nil {
+							if idxNum >= 0 && idxNum < expectedCount && len(objList) > 1 && pos == idxNum {
+								out[idxNum] = strings.TrimSpace(sVal)
+							} else if idxNum >= 1 && idxNum <= expectedCount {
+								out[idxNum-1] = strings.TrimSpace(sVal)
+							} else if idxNum == 0 && expectedCount > 0 {
+								out[0] = strings.TrimSpace(sVal)
+							}
+						}
+					}
+				}
+				if len(out) > 0 {
+					return out
 				}
 			}
-			if len(out) > 0 {
-				return out
-			}
-		}
-		// Single-item plain-text fallback ONLY when output is genuine plain text (never truncated JSON / fenced code)
-		if expectedCount == 1 &&
-			!strings.HasPrefix(trimmedRaw, "```") &&
-			!strings.HasPrefix(cleaned, "[") &&
-			!strings.HasPrefix(cleaned, "{") &&
-			!strings.Contains(cleaned, `"i":`) {
-			if cleaned != "" {
-				return map[int]string{0: cleaned}
-			}
-		}
-		return nil
-	}
-	out := make(map[int]string, len(arr))
-	for _, item := range arr {
-		t := strings.TrimSpace(item.T)
-		if item.I >= 0 && item.I < expectedCount && t != "" {
-			out[item.I] = t
 		}
 	}
-	return out
+
+	// Single-item plain-text fallback ONLY when output is genuine plain text (never truncated JSON / fenced code)
+	if expectedCount == 1 &&
+		!strings.HasPrefix(trimmedRaw, "```") &&
+		!strings.HasPrefix(cleaned, "[") &&
+		!strings.HasPrefix(cleaned, "{") &&
+		!strings.Contains(cleaned, `"i":`) {
+		if cleaned != "" {
+			return map[int]string{0: cleaned}
+		}
+	}
+	return nil
 }
 
 func isStepDetailTranslationAcceptable(orig, translated, targetLang string) bool {
@@ -692,7 +739,6 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	for i, slot := range pending {
 		texts[i] = slot.text
 	}
-	prompt := buildStepDetailBatchPrompt(texts, targetLang, targetLangName)
 
 	// Detach upstream LLM execution from the HTTP request context so transient client
 	// disconnects (e.g. SwiftUI view refresh) still warm caches cleanly instead of aborting
@@ -714,21 +760,39 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 			sd.mu.Unlock()
 		}()
 
-		primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
-		rawResp, usedModel, primaryErr := p.CallLSModelResponse(primaryCtx, prompt, nil)
-		primaryCancel()
-
+		const maxChunkItems = 4
+		var usedModel AIAssistModelInfo
+		var lastErr error
 		usedFallback := false
-		lastErr := primaryErr
 		accepted := make(map[int]string, len(pending))
-		if primaryErr == nil {
-			for idx, tr := range parseStepDetailBatchResponse(rawResp, len(texts)) {
-				if idx >= 0 && idx < len(pending) && isStepDetailTranslationAcceptable(pending[idx].text, tr, targetLang) {
-					accepted[idx] = strings.TrimSpace(tr)
-				}
+
+		for start := 0; start < len(texts); start += maxChunkItems {
+			end := start + maxChunkItems
+			if end > len(texts) {
+				end = len(texts)
 			}
-			if len(accepted) == 0 {
-				lastErr = fmt.Errorf("empty/unparseable batch translation output")
+			chunkTexts := texts[start:end]
+			chunkPrompt := buildStepDetailBatchPrompt(chunkTexts, targetLang, targetLangName)
+
+			primaryCtx, primaryCancel := context.WithTimeout(context.Background(), stepDetailTranslateTimeout)
+			rawResp, chunkModel, primaryErr := p.CallLSModelResponse(primaryCtx, chunkPrompt, nil)
+			primaryCancel()
+			usedModel = chunkModel
+
+			if primaryErr == nil {
+				chunkAccepted := 0
+				for relIdx, tr := range parseStepDetailBatchResponse(rawResp, len(chunkTexts)) {
+					absIdx := start + relIdx
+					if absIdx >= start && absIdx < end && isStepDetailTranslationAcceptable(pending[absIdx].text, tr, targetLang) {
+						accepted[absIdx] = strings.TrimSpace(tr)
+						chunkAccepted++
+					}
+				}
+				if chunkAccepted == 0 {
+					lastErr = fmt.Errorf("empty/unparseable batch translation output")
+				}
+			} else {
+				lastErr = primaryErr
 			}
 		}
 
