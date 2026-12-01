@@ -41,7 +41,7 @@ type AIAssistPrefs struct {
 	NextPromptEnabled            bool   `json:"nextPromptEnabled"`
 	PostCompactRehydrateEnabled  bool   `json:"postCompactRehydrateEnabled"`
 
-	EngineMode    string `json:"engineMode,omitempty"`    // "builtin" (default), "gemini", "openai", "anthropic"
+	EngineMode    string `json:"engineMode,omitempty"`    // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
 	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
 	CustomModel   string `json:"customModel,omitempty"`   // Optional custom model ID
 
@@ -151,6 +151,8 @@ func envBoolDefaultFalse(key string) bool {
 
 func normalizeAIAssistEngineMode(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case AIAssistEngineBuiltin:
+		return AIAssistEngineBuiltin
 	case AIAssistEngineGemini, "google":
 		return AIAssistEngineGemini
 	case AIAssistEngineOpenAI, "openai-compatible", "compatible":
@@ -158,7 +160,8 @@ func normalizeAIAssistEngineMode(raw string) string {
 	case AIAssistEngineAnthropic, "claude":
 		return AIAssistEngineAnthropic
 	default:
-		return AIAssistEngineBuiltin
+		// Never default to Antigravity built-in unless explicitly selected by the user.
+		return AIAssistEngineOpenAI
 	}
 }
 
@@ -246,9 +249,10 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 	if titleEnabled {
 		enabledAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	mode := normalizeAIAssistEngineMode(os.Getenv("MGY_AI_ASSIST_ENGINE"))
-	if mode == AIAssistEngineBuiltin {
-		mode = ""
+	rawEnvMode := strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_ENGINE"))
+	mode := ""
+	if rawEnvMode != "" {
+		mode = normalizeAIAssistEngineMode(rawEnvMode)
 	}
 	return AIAssistPrefs{
 		TitleTranslateEnabled:        titleEnabled,
@@ -415,14 +419,18 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSupp
 		dst.PostCompactRehydrateEnabled = *patch.PostCompactRehydrateEnabled
 	}
 	if patch.EngineMode != nil {
-		mode := normalizeAIAssistEngineMode(*patch.EngineMode)
-		if mode == AIAssistEngineBuiltin {
+		rawMode := strings.TrimSpace(*patch.EngineMode)
+		if rawMode == "" {
 			dst.EngineMode = ""
 			if envSuppressed != nil {
 				*envSuppressed = true
 			}
 		} else {
+			mode := normalizeAIAssistEngineMode(rawMode)
 			dst.EngineMode = mode
+			if mode == AIAssistEngineBuiltin && envSuppressed != nil {
+				*envSuppressed = true
+			}
 		}
 	}
 	if patch.CustomBaseURL != nil {

@@ -232,6 +232,7 @@ extension APIClient {
 
     public struct ConversationOrderSyncStatus: Codable, Sendable, Equatable {
         public let orderMode: String
+        public let folderOrderAnchored: Bool?
         public let pinnedFolderIds: [String]?
         public let customFolderOrder: [String]?
         public let customConversationOrder: [String: [String]]?
@@ -241,6 +242,7 @@ extension APIClient {
 
     public struct ConversationOrderSyncPatch: Encodable, Sendable {
         public var orderMode: String?
+        public var folderOrderAnchored: Bool?
         public var pinnedFolderIds: [String]?
         public var customFolderOrder: [String]?
         public var customConversationOrder: [String: [String]]?
@@ -249,6 +251,7 @@ extension APIClient {
 
         public init(
             orderMode: String? = nil,
+            folderOrderAnchored: Bool? = nil,
             pinnedFolderIds: [String]? = nil,
             customFolderOrder: [String]? = nil,
             customConversationOrder: [String: [String]]? = nil,
@@ -256,6 +259,7 @@ extension APIClient {
             ifUnsetOnly: Bool? = nil
         ) {
             self.orderMode = orderMode
+            self.folderOrderAnchored = folderOrderAnchored
             self.pinnedFolderIds = pinnedFolderIds
             self.customFolderOrder = customFolderOrder
             self.customConversationOrder = customConversationOrder

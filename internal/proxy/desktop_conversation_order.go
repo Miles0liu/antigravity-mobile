@@ -83,6 +83,18 @@ var desktopConversationOrderPatches = [][2]string{
 		`!Pa||Z||ta!=="custom"||qa.length>0||ua.length===0||xa(cAd(ua,ea,va,Aa,ra))`,
 		`!Pa||Z||ta!=="custom"||!mgyDesktopConversationOrder.hasExplicitFolderOrder()||qa.length>0||ua.length===0||xa(cAd(ua,ea,va,Aa,ra))`,
 	},
+	{
+		`var Qa=(0,F.useMemo)(()=>{if(ta==="last_updated"||ta==="last_user_prompt")return cAd(Ba,ha,ta,Aa,ra).map(bj);`,
+		`var Qa=(0,F.useMemo)(()=>{if(mgyDesktopConversationOrder.lockFolderOrder)return mgyDesktopConversationOrder.orderFoldersSticky(Ba,ha,Aa,ra).map(bj);if(ta==="last_updated"||ta==="last_user_prompt")return cAd(Ba,ha,ta,Aa,ra).map(bj);`,
+	},
+	{
+		`h==="last_updated"||h==="last_user_prompt"?A.sort((M,N)=>M.lastUpdated!==N.lastUpdated?N.lastUpdated-M.lastUpdated:M.label.localeCompare(N.label)):A.sort((M,N)=>M.label.localeCompare(N.label));`,
+		`mgyDesktopConversationOrder.lockFolderOrder||(h==="last_updated"||h==="last_user_prompt"?A.sort((M,N)=>M.lastUpdated!==N.lastUpdated?N.lastUpdated-M.lastUpdated:M.label.localeCompare(N.label)):A.sort((M,N)=>M.label.localeCompare(N.label)));`,
+	},
+	{
+		`h==="last_updated"||h==="last_user_prompt"?v.sort((L,M)=>L.lastUpdated!==M.lastUpdated?M.lastUpdated-L.lastUpdated:L.sortLabel.localeCompare(M.sortLabel)):v.sort((L,M)=>L.sortLabel.localeCompare(M.sortLabel))`,
+		`mgyDesktopConversationOrder.lockFolderOrder?mgyDesktopConversationOrder.sortUnindexedFolders(v,d):(h==="last_updated"||h==="last_user_prompt"?v.sort((L,M)=>L.lastUpdated!==M.lastUpdated?M.lastUpdated-L.lastUpdated:L.sortLabel.localeCompare(M.sortLabel)):v.sort((L,M)=>L.sortLabel.localeCompare(M.sortLabel)))`,
+	},
 }
 
 func patchDesktopConversationOrder(raw []byte, lang string) []byte {

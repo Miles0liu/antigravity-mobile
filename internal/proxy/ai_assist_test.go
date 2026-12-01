@@ -133,9 +133,9 @@ func TestTitleTranslator_FutureOnlyOverwriteAndSkipExisting(t *testing.T) {
 	}
 	p.allTrajectories.mu.Unlock()
 
-	// Enable title translation via prefs handler (stamps enabledAt & captures baselineIDs).
+	// Enable title translation via prefs handler (stamps enabledAt & captures baselineIDs) with explicit builtin engine.
 	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
-		strings.NewReader(`{"titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
 	enableRec := httptest.NewRecorder()
 	p.HandleAIAssistPrefs(enableRec, enableReq)
 	if enableRec.Code != http.StatusOK {
@@ -303,7 +303,8 @@ func TestNextPrompt_GatesSanitizationAndAsyncResolution(t *testing.T) {
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	enabled := true
-	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled}); err != nil {
+	builtin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled, EngineMode: &builtin}); err != nil {
 		t.Fatalf("enable next prompt: %v", err)
 	}
 
@@ -420,7 +421,8 @@ func TestNextPrompt_StaleSessionServesCachedWithoutRescheduling(t *testing.T) {
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	enabled := true
-	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled}); err != nil {
+	builtin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled, EngineMode: &builtin}); err != nil {
 		t.Fatalf("enable next prompt: %v", err)
 	}
 
@@ -559,7 +561,9 @@ func TestLiveTextTranslator_SeparateTogglesCopyOnWriteAndLiveActivity(t *testing
 	langName := "Simplified Chinese"
 	stepOn := true
 	focusOff := false
+	builtin := AIAssistEngineBuiltin
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:               &builtin,
 		StepPlanTranslateEnabled: &stepOn,
 		FocusTranslateEnabled:    &focusOff,
 		TitleTranslateLang:       &lang,
@@ -718,6 +722,8 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 	// 3. When primary model echoes English, translator automatically retries on fallback model and succeeds.
 	p := NewProxy(inspector.NewInspector(time.Second))
+	builtinMode := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtinMode})
 	var mu sync.Mutex
 	written := map[string]string{}
 	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
@@ -785,6 +791,7 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 	// 4. If ALL models echo untranslated English, must NOT overwrite titles.
 	p2 := NewProxy(inspector.NewInspector(time.Second))
+	_, _ = p2.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtinMode})
 	wroteAny := false
 	p2.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
 		wroteAny = true
@@ -811,7 +818,9 @@ func TestLiveTextTranslator_RejectsEchoAndRetriesFallbackModel(t *testing.T) {
 	langName := "Simplified Chinese"
 	stepOn := true
 	focusOn := true
+	builtin := AIAssistEngineBuiltin
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:               &builtin,
 		StepPlanTranslateEnabled: &stepOn,
 		FocusTranslateEnabled:    &focusOn,
 		TitleTranslateLang:       &lang,
@@ -1060,9 +1069,10 @@ func TestAIAssistOnDemandStepDetailTranslate_CacheAndGate(t *testing.T) {
 		t.Fatalf("expected 0 model calls when stepDetailTranslateEnabled=false even with force=true, got %d", calls)
 	}
 
-	// 2. Enable stepDetailTranslateEnabled -> translates English items in 1 batch call, skips Chinese item
+	// 2. Enable stepDetailTranslateEnabled + explicit builtin engine -> translates English items in 1 batch call, skips Chinese item
 	on := true
-	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{StepDetailTranslateEnabled: &on})
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{StepDetailTranslateEnabled: &on, EngineMode: &builtin})
 
 	recOn := httptest.NewRecorder()
 	p.HandleAIAssistTranslate(recOn, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
@@ -1127,7 +1137,9 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 	p := &Proxy{}
 	on := true
 	zhLang := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
 	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:                 &builtin,
 		StepDetailTranslateEnabled: &on,
 		TitleTranslateLang:         &zhLang,
 	})
@@ -1450,10 +1462,85 @@ func TestAIAssistCustomAPIKey_SecurityIsolationSSRFRedirectsAndProtocols(t *test
 	builtin := "builtin"
 	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin})
 	pReload := &Proxy{}
-	if pReload.AIAssistPrefs().EngineMode != "" || pReload.aiAssistPrefs.GetKeyForSlot("openai", serverA.URL) == "sk-env-secret-should-not-resurrect" {
-		t.Fatalf("expected builtin switch to prevent env key resurrection on reload")
+	if pReload.AIAssistPrefs().EngineMode != AIAssistEngineBuiltin || pReload.aiAssistPrefs.GetKeyForSlot("openai", serverA.URL) == "sk-env-secret-should-not-resurrect" {
+		t.Fatalf("expected explicit builtin switch to persist builtin and prevent env key resurrection on reload, got mode=%q", pReload.AIAssistPrefs().EngineMode)
 	}
 	_ = serverBHits
+}
+
+func TestAIAssist_BuiltinNeverDefaultUnlessExplicitlySelected(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MGY_AI_ASSIST_ENGINE", "")
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	builtinCalls := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		builtinCalls++
+		return `[{"i":0,"t":"内置翻译输出"}]`, nil
+	}
+
+	// 1. Fresh status must NOT default to builtin, and provider catalog must list OpenAI first & Builtin last without "(Default)".
+	recGet := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recGet, httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil))
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(recGet.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if st.Available || st.NextPromptAvailable {
+		t.Fatalf("expected unconfigured fresh proxy NOT to enable builtin by default: available=%v npAvailable=%v", st.Available, st.NextPromptAvailable)
+	}
+	if len(st.Providers) < 4 || st.Providers[0].ID != AIAssistEngineOpenAI || st.Providers[len(st.Providers)-1].ID != AIAssistEngineBuiltin {
+		t.Fatalf("expected openai first and builtin last in providers, got %+v", st.Providers)
+	}
+	for _, prov := range st.Providers {
+		if prov.ID == AIAssistEngineBuiltin && (strings.Contains(prov.Name, "默认") || strings.Contains(prov.Name, "Default") || strings.Contains(prov.Name, "預設") || strings.Contains(prov.Name, "既定")) {
+			t.Fatalf("builtin provider label must not advertise Default: %q", prov.Name)
+		}
+	}
+
+	// 2. Enabling all toggles WITHOUT choosing builtin or configuring API key must NEVER invoke builtin GetModelResponse.
+	on := true
+	zh := "zh-Hans"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled:      &on,
+		StepPlanTranslateEnabled:   &on,
+		FocusTranslateEnabled:      &on,
+		StepDetailTranslateEnabled: &on,
+		NextPromptEnabled:          &on,
+		TitleTranslateLang:         &zh,
+	})
+	if _, _, err := p.CallLSModelResponse(context.Background(), "hello", nil); err == nil {
+		t.Fatal("expected unconfigured CallLSModelResponse to fail instead of falling back to builtin")
+	}
+	if _, _, err := p.CallNextPromptModelResponse(context.Background(), "hello"); err == nil {
+		t.Fatal("expected unconfigured CallNextPromptModelResponse to fail instead of falling back to builtin")
+	}
+	recTr := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recTr, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate",
+		strings.NewReader(`{"targetLang":"zh-Hans","items":[{"id":"f1","kind":"focus","text":"Implementing ResourcesView, TemplatesView, and RegistryView"}]}`)))
+	if builtinCalls != 0 {
+		t.Fatalf("expected 0 builtin calls when builtin was not explicitly selected, got %d", builtinCalls)
+	}
+
+	// 3. Explicitly selecting engineMode="builtin" persists and enables builtin translation.
+	recBuiltin := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recBuiltin, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"engineMode":"builtin"}`)))
+	if recBuiltin.Code != http.StatusOK {
+		t.Fatalf("POST builtin status=%d body=%s", recBuiltin.Code, recBuiltin.Body.String())
+	}
+	var stBuiltin AIAssistStatusResponse
+	_ = json.Unmarshal(recBuiltin.Body.Bytes(), &stBuiltin)
+	if !stBuiltin.Available || stBuiltin.Prefs.EngineMode != AIAssistEngineBuiltin {
+		t.Fatalf("expected explicit builtin to be active and persisted, got %+v", stBuiltin)
+	}
+	recTr2 := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recTr2, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate",
+		strings.NewReader(`{"targetLang":"zh-Hans","items":[{"id":"f1","kind":"focus","text":"Implementing ResourcesView, TemplatesView, and RegistryView"}]}`)))
+	if builtinCalls != 1 {
+		t.Fatalf("expected 1 builtin call after explicit selection, got %d", builtinCalls)
+	}
 }
 
 func TestAIAssist_DecoupledTranslationAndNextPromptEngines(t *testing.T) {

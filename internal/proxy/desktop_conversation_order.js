@@ -1,11 +1,15 @@
 const mgyDesktopConversationOrder = ((language) => {
   const key = "mgy_conversation_order";
   const explicitFolderFlagKey = "mgy_explicit_folder_order";
+  const folderAnchoredKey = "mgy_folder_order_anchored";
+  const unindexedOrderKey = "mgy_unindexed_folder_order";
   const endpoint = "/gateway/conversation-order";
 
   let mode = "activity";
   let explicitFolderOrder = false;
+  let folderOrderAnchored = false;
   let customFolderIdsCache = [];
+  let unindexedFolderIdsCache = [];
   let applyingRemote = false;
   let lastKnownUpdatedAtMs = 0;
   let pushTimer = null;
@@ -20,17 +24,28 @@ const mgyDesktopConversationOrder = ((language) => {
     }
   }
 
+  function dedupeStrings(arr) {
+    const seen = new Set();
+    const out = [];
+    for (const item of arr || []) {
+      const s = typeof item === "string" ? item.trim() : "";
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+    }
+    return out;
+  }
+
   try {
     const saved = localStorage.getItem(key);
     if (saved === "creation" || saved === "manual") mode = "creation";
     if (saved === "manual") localStorage.setItem(key, mode);
-    explicitFolderOrder = localStorage.getItem(explicitFolderFlagKey) === "1" ||
+    folderOrderAnchored = localStorage.getItem(folderAnchoredKey) === "1";
+    explicitFolderOrder = folderOrderAnchored ||
+      localStorage.getItem(explicitFolderFlagKey) === "1" ||
       localStorage.getItem("projectsFolderSortBy") === "custom";
-    customFolderIdsCache = explicitFolderOrder ? safeParseArray(localStorage.getItem("projectsOrder")) : [];
-    // Clean up legacy accidental frozen projectsOrder snapshot when user never opted into custom folder order
-    if (!explicitFolderOrder && localStorage.getItem("projectsFolderSortBy") === null && localStorage.getItem("projectsOrder") !== null) {
-      localStorage.removeItem("projectsOrder");
-    }
+    customFolderIdsCache = safeParseArray(localStorage.getItem("projectsOrder"));
+    unindexedFolderIdsCache = safeParseArray(localStorage.getItem(unindexedOrderKey));
   } catch (_) {}
 
   function timestamp(value) {
@@ -71,29 +86,93 @@ const mgyDesktopConversationOrder = ((language) => {
       .map(({ row }) => row);
   }
 
-  function sortFoldersByCreation(projectIds, rows, titleForId, isCloud = () => false) {
-    const maxCreated = new Map();
+  // Computes each folder's own creation time as the earliest conversation created inside it,
+  // so creating new conversations inside an existing folder never inflates that folder's creation time.
+  function computeFolderEarliestCreated(rows) {
+    const earliestCreated = new Map();
     if (Array.isArray(rows)) {
       for (const item of rows) {
         const pid = item?.summary?.trajectoryMetadata?.projectId;
         if (!pid) continue;
         const created = creationTime(item.summary);
-        const prev = maxCreated.get(pid) ?? -Infinity;
-        if (created > prev) maxCreated.set(pid, created);
+        if (!Number.isFinite(created)) continue;
+        const prev = earliestCreated.get(pid);
+        if (prev === undefined || created < prev) {
+          earliestCreated.set(pid, created);
+        }
       }
     }
-    const baseline = [...projectIds].sort((a, b) => {
+    return earliestCreated;
+  }
+
+  function buildFolderCreationBaseline(projectIds, rows, titleForId, isCloud = () => false) {
+    const earliestCreated = computeFolderEarliestCreated(rows);
+    return [...projectIds].sort((a, b) => {
       const ca = !!isCloud(a);
       const cb = !!isCloud(b);
       if (ca !== cb) return ca ? -1 : 1;
-      const ta = maxCreated.get(a) ?? -Infinity;
-      const tb = maxCreated.get(b) ?? -Infinity;
+      const ta = earliestCreated.get(a) ?? -Infinity;
+      const tb = earliestCreated.get(b) ?? -Infinity;
       if (ta !== tb) return ta > tb ? -1 : 1;
       const cmp = String(titleForId(a) || "").localeCompare(String(titleForId(b) || ""));
       if (cmp !== 0) return cmp;
       return a < b ? -1 : a > b ? 1 : 0;
     });
-    if (!explicitFolderOrder || customFolderIdsCache.length === 0) {
+  }
+
+  function persistAnchoredFolderOrder(nextOrder, markAnchored = true) {
+    const cleaned = dedupeStrings(nextOrder);
+    customFolderIdsCache = cleaned;
+    explicitFolderOrder = cleaned.length > 0;
+    if (markAnchored) {
+      folderOrderAnchored = true;
+    }
+    try {
+      const origSet = Storage.prototype.setItem;
+      if (markAnchored) {
+        origSet.call(window.localStorage, folderAnchoredKey, "1");
+      }
+      if (explicitFolderOrder) {
+        origSet.call(window.localStorage, explicitFolderFlagKey, "1");
+        origSet.call(window.localStorage, "projectsOrder", JSON.stringify(cleaned));
+        origSet.call(window.localStorage, "projectsFolderSortBy", "custom");
+      }
+    } catch (_) {}
+    schedulePushToGateway({
+      folderOrderAnchored: folderOrderAnchored,
+      webProjectsFolderSortBy: explicitFolderOrder ? "custom" : "last_updated",
+      webProjectsOrder: cleaned,
+    });
+  }
+
+  // Preserves existing folder order on upgrade, prepends any subsequently added new folders to the top,
+  // and keeps folders completely immune to conversation activity bumps unless manually dragged by the user.
+  function orderFoldersSticky(projectIds, rows, titleForId, isCloud = () => false) {
+    const cleanIds = dedupeStrings(projectIds);
+    if (cleanIds.length === 0) return [];
+    const baseline = buildFolderCreationBaseline(cleanIds, rows, titleForId, isCloud);
+    const hasSummaries = Array.isArray(rows) && rows.length > 0;
+
+    if (hasSummaries) {
+      if (!folderOrderAnchored) {
+        // First run / upgrade: keep existing saved order intact and append any remaining current folders
+        // in their current baseline order so nothing unexpectedly jumps.
+        const savedSet = new Set(customFolderIdsCache);
+        const remaining = baseline.filter((id) => !savedSet.has(id));
+        const nextOrder = dedupeStrings([...customFolderIdsCache, ...remaining]);
+        persistAnchoredFolderOrder(nextOrder, true);
+      } else {
+        // Subsequent runs: any newly created folder not yet in customFolderIdsCache goes straight to index 0!
+        const savedSet = new Set(customFolderIdsCache);
+        const brandNew = baseline.filter((id) => !savedSet.has(id));
+        if (brandNew.length > 0) {
+          const nextOrder = dedupeStrings([...brandNew, ...customFolderIdsCache]);
+          persistAnchoredFolderOrder(nextOrder, true);
+        }
+      }
+    }
+
+    if (customFolderIdsCache.length === 0) {
       return baseline;
     }
     const ranks = new Map(customFolderIdsCache.map((id, idx) => [id, idx]));
@@ -103,8 +182,53 @@ const mgyDesktopConversationOrder = ((language) => {
       .map((entry) => entry.id);
   }
 
+  function sortFoldersByCreation(projectIds, rows, titleForId, isCloud = () => false) {
+    return orderFoldersSticky(projectIds, rows, titleForId, isCloud);
+  }
+
+  function sortUnindexedFolders(items, scopedRows) {
+    if (!Array.isArray(items) || items.length <= 1) return items;
+    const earliestByUri = new Map();
+    if (Array.isArray(scopedRows)) {
+      const byCid = new Map(scopedRows.map((r) => [r.cascadeId, r.summary]));
+      for (const entry of items) {
+        let minTs = Infinity;
+        for (const cid of entry.items || []) {
+          const t = creationTime(byCid.get(cid));
+          if (Number.isFinite(t) && t < minTs) minTs = t;
+        }
+        earliestByUri.set(entry.id, Number.isFinite(minTs) ? minTs : -Infinity);
+      }
+    }
+    const baseline = [...items].sort((a, b) => {
+      const ta = earliestByUri.get(a.id) ?? -Infinity;
+      const tb = earliestByUri.get(b.id) ?? -Infinity;
+      if (ta !== tb) return ta > tb ? -1 : 1;
+      return String(a.sortLabel || a.label || "").localeCompare(String(b.sortLabel || b.label || ""));
+    });
+    const knownSet = new Set(unindexedFolderIdsCache);
+    if (unindexedFolderIdsCache.length === 0) {
+      unindexedFolderIdsCache = baseline.map((x) => x.id);
+      try { localStorage.setItem(unindexedOrderKey, JSON.stringify(unindexedFolderIdsCache)); } catch (_) {}
+    } else {
+      const brandNew = baseline.map((x) => x.id).filter((id) => !knownSet.has(id));
+      if (brandNew.length > 0) {
+        unindexedFolderIdsCache = dedupeStrings([...brandNew, ...unindexedFolderIdsCache]);
+        try { localStorage.setItem(unindexedOrderKey, JSON.stringify(unindexedFolderIdsCache)); } catch (_) {}
+      }
+    }
+    const ranks = new Map(unindexedFolderIdsCache.map((id, idx) => [id, idx]));
+    items.sort((a, b) => {
+      const ra = ranks.get(a.id) ?? -1;
+      const rb = ranks.get(b.id) ?? -1;
+      if (ra !== rb) return ra - rb;
+      return String(a.sortLabel || a.label || "").localeCompare(String(b.sortLabel || b.label || ""));
+    });
+    return items;
+  }
+
   function hasExplicitFolderOrder() {
-    return explicitFolderOrder && customFolderIdsCache.length > 0;
+    return (explicitFolderOrder || folderOrderAnchored) && customFolderIdsCache.length > 0;
   }
 
   function setStorageWithNotify(storageKey, nextValue) {
@@ -163,11 +287,21 @@ const mgyDesktopConversationOrder = ((language) => {
         window.localStorage.setItem(key, mode);
       } catch (_) {}
 
-      const remoteProjectsOrder = Array.isArray(status.webProjectsOrder) ? status.webProjectsOrder : [];
-      explicitFolderOrder = remoteProjectsOrder.length > 0;
+      const remoteProjectsOrder = Array.isArray(status.webProjectsOrder) ? dedupeStrings(status.webProjectsOrder) : [];
+      if (typeof status.folderOrderAnchored === "boolean") {
+        folderOrderAnchored = status.folderOrderAnchored;
+        try {
+          if (folderOrderAnchored) {
+            window.localStorage.setItem(folderAnchoredKey, "1");
+          } else {
+            window.localStorage.removeItem(folderAnchoredKey);
+          }
+        } catch (_) {}
+      }
+      explicitFolderOrder = remoteProjectsOrder.length > 0 || folderOrderAnchored;
       customFolderIdsCache = remoteProjectsOrder;
       try {
-        if (explicitFolderOrder) {
+        if (remoteProjectsOrder.length > 0) {
           window.localStorage.setItem(explicitFolderFlagKey, "1");
         } else {
           window.localStorage.removeItem(explicitFolderFlagKey);
@@ -178,10 +312,10 @@ const mgyDesktopConversationOrder = ((language) => {
         "pinnedProjectIds",
         JSON.stringify(Array.isArray(status.webPinnedProjectIds) ? status.webPinnedProjectIds : [])
       );
-      if (explicitFolderOrder) {
+      if (remoteProjectsOrder.length > 0) {
         setStorageWithNotify("projectsOrder", JSON.stringify(remoteProjectsOrder));
         setStorageWithNotify("projectsFolderSortBy", "custom");
-      } else {
+      } else if (!folderOrderAnchored) {
         setStorageWithNotify("projectsOrder", null);
         setStorageWithNotify("projectsFolderSortBy", "last_updated");
       }
@@ -206,13 +340,16 @@ const mgyDesktopConversationOrder = ((language) => {
       pushTimer = null;
       try {
         const folderSortBy = window.localStorage.getItem("projectsFolderSortBy") || (explicitFolderOrder ? "custom" : "last_updated");
-        const projectsOrder = folderSortBy === "custom" ? safeParseArray(window.localStorage.getItem("projectsOrder")) : [];
-        explicitFolderOrder = projectsOrder.length > 0;
+        const projectsOrder = folderSortBy === "custom"
+          ? safeParseArray(window.localStorage.getItem("projectsOrder"))
+          : customFolderIdsCache;
+        explicitFolderOrder = projectsOrder.length > 0 || folderOrderAnchored;
         customFolderIdsCache = projectsOrder;
         const payload = {
           orderMode: mode,
+          folderOrderAnchored: folderOrderAnchored,
           webPinnedProjectIds: safeParseArray(window.localStorage.getItem("pinnedProjectIds")),
-          webProjectsFolderSortBy: explicitFolderOrder ? "custom" : "last_updated",
+          webProjectsFolderSortBy: projectsOrder.length > 0 ? "custom" : "last_updated",
           webProjectsOrder: projectsOrder,
           webProjectsConversationOrder: safeParseArray(window.localStorage.getItem("projectsConversationOrder")),
           pinnedConversationOrder: safeParseArray(window.localStorage.getItem("pinned_conversations_order")),
@@ -242,7 +379,6 @@ const mgyDesktopConversationOrder = ((language) => {
       const data = await res.json();
       if (!data || typeof data !== "object") return;
       if (initial && (!data.updatedAtMs || data.updatedAtMs === 0)) {
-        // Seed gateway if local Web already has pinned projects or explicit custom order
         const pinned = safeParseArray(window.localStorage.getItem("pinnedProjectIds"));
         const convoOrder = safeParseArray(window.localStorage.getItem("projectsConversationOrder"));
         if (mode === "creation" || pinned.length > 0 || explicitFolderOrder || convoOrder.length > 0) {
@@ -275,15 +411,23 @@ const mgyDesktopConversationOrder = ((language) => {
           if (k === "projectsOrder") {
             const parsed = safeParseArray(String(v));
             explicitFolderOrder = parsed.length > 0;
+            if (parsed.length > 0) {
+              folderOrderAnchored = true;
+              origSetItem.call(this, folderAnchoredKey, "1");
+            }
             customFolderIdsCache = parsed;
             origSetItem.call(this, explicitFolderFlagKey, explicitFolderOrder ? "1" : "0");
             if (explicitFolderOrder && window.localStorage.getItem("projectsFolderSortBy") !== "custom") {
               origSetItem.call(this, "projectsFolderSortBy", "custom");
             }
           } else if (k === "projectsFolderSortBy" && v !== "custom") {
-            explicitFolderOrder = false;
-            customFolderIdsCache = [];
-            origRemoveItem.call(this, explicitFolderFlagKey);
+            if (mode !== "creation") {
+              explicitFolderOrder = false;
+              folderOrderAnchored = false;
+              customFolderIdsCache = [];
+              origRemoveItem.call(this, explicitFolderFlagKey);
+              origRemoveItem.call(this, folderAnchoredKey);
+            }
           }
           schedulePushToGateway();
         }
@@ -291,10 +435,12 @@ const mgyDesktopConversationOrder = ((language) => {
       Storage.prototype.removeItem = function (k) {
         origRemoveItem.call(this, k);
         if (this === window.localStorage && !applyingRemote && watchedKeys.has(k)) {
-          if (k === "projectsOrder") {
+          if (k === "projectsOrder" && mode !== "creation") {
             explicitFolderOrder = false;
+            folderOrderAnchored = false;
             customFolderIdsCache = [];
             origRemoveItem.call(this, explicitFolderFlagKey);
+            origRemoveItem.call(this, folderAnchoredKey);
           }
           schedulePushToGateway();
         }
@@ -314,19 +460,19 @@ const mgyDesktopConversationOrder = ((language) => {
   const translations = {
     en: {
       title: "Conversation list order", activity: "Recent activity", creation: "Creation time",
-      description: "Synced across Web and Mobile. In creation order, drag conversations within a folder.",
+      description: "Synced across Web and Mobile. Existing folder order is preserved; newly created folders appear at the top unless manually moved.",
     },
     zh: {
       title: "会话列表排序", activity: "最近活动", creation: "创建时间",
-      description: "Web 与手机端自动同步。按创建时间排序时，可直接拖动同一文件夹内的会话。",
+      description: "Web 与手机端自动同步。原有文件夹顺序保持不变，新建文件夹自动排在最顶部（除非手动拖动调整）。",
     },
     "zh-Hant": {
       title: "會話列表排序", activity: "最近活動", creation: "建立時間",
-      description: "Web 與手機端自動同步。按建立時間排序時，可直接拖曳同一資料夾內的會話。",
+      description: "Web 與手機端自動同步。原有資料夾順序保持不變，新增資料夾自動排在最頂部（除非手動拖曳調整）。",
     },
     ja: {
       title: "会話一覧の並び順", activity: "最近の活動", creation: "作成日時",
-      description: "Web とモバイル間で自動同期されます。作成日時順では同じフォルダ内で会話をドラッグできます。",
+      description: "Web とモバイル間で自動同期。既存のフォルダ順は維持され、新規フォルダは手動移動しない限り先頭に配置されます。",
     },
   };
   const labels = translations[language] ?? translations.en;
@@ -367,10 +513,13 @@ const mgyDesktopConversationOrder = ((language) => {
 
   return {
     get byCreation() { return mode === "creation"; },
+    get lockFolderOrder() { return mode === "creation" || explicitFolderOrder || folderOrderAnchored; },
     creationTime,
     sortIDs,
     sortRows,
     sortFoldersByCreation,
+    orderFoldersSticky,
+    sortUnindexedFolders,
     hasExplicitFolderOrder,
     control,
     changeMode,

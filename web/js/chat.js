@@ -5521,6 +5521,53 @@ function renderAuditSheetContent(meter) {
       }
       if (sOutEl) sOutEl.textContent = sessOut.toLocaleString();
       if (sThinkEl) sThinkEl.textContent = sessThink.toLocaleString();
+      const splitWrap = document.getElementById("audit-subagent-split");
+      if (splitWrap) {
+        const subCount = Number(meter.subagentCount) || 0;
+        const subTok = Number(meter.subagentTotalTokens) || 0;
+        if (subCount > 0 || subTok > 0) {
+          splitWrap.classList.remove("hidden");
+          const lang = window.I18n?.isZhHant?.() ? "zh-Hant" : (window.I18n?.isZhHans?.() ? "zh" : (window.I18n?.isJa?.() ? "ja" : "en"));
+          const mainSteps = Number(meter.mainSessionSteps) || 0;
+          const subSteps = Number(meter.subagentSteps) || 0;
+          const mainTok = meter.mainSessionTotalTokens != null
+            ? Number(meter.mainSessionTotalTokens) || 0
+            : Math.max(0, (Number(meter.sessionTotalTokens) || (sessInp + sessCache + sessOut)) - subTok);
+          const mainCost = Number(meter.mainSessionCostUsd) || 0;
+          const subCost = Number(meter.subagentCostUsd) || 0;
+          const nSub = Math.max(1, subCount);
+          const mainLblEl = document.getElementById("audit-main-split-label");
+          const subLblEl = document.getElementById("audit-sub-split-label");
+          const mainValEl = document.getElementById("audit-main-split-val");
+          const subValEl = document.getElementById("audit-sub-split-val");
+          if (mainLblEl) {
+            mainLblEl.textContent = lang === "en"
+              ? (mainSteps > 0 ? `Main Chat (${mainSteps} steps)` : "Main Chat")
+              : lang === "ja"
+                ? (mainSteps > 0 ? `メイン会話 (${mainSteps} ステップ)` : "メイン会話")
+                : lang === "zh-Hant"
+                  ? (mainSteps > 0 ? `主對話（${mainSteps} 步）` : "主對話")
+                  : (mainSteps > 0 ? `主对话（${mainSteps} 步）` : "主对话");
+          }
+          if (subLblEl) {
+            subLblEl.textContent = lang === "en"
+              ? (subSteps > 0 ? `Subagents ×${nSub} (${subSteps} steps)` : `Subagents ×${nSub}`)
+              : lang === "ja"
+                ? (subSteps > 0 ? `サブエージェント ×${nSub} (${subSteps} ステップ)` : `サブエージェント ×${nSub}`)
+                : lang === "zh-Hant"
+                  ? (subSteps > 0 ? `子智慧體 ×${nSub}（${subSteps} 步）` : `子智慧體 ×${nSub}`)
+                  : (subSteps > 0 ? `子智能体 ×${nSub}（${subSteps} 步）` : `子智能体 ×${nSub}`);
+          }
+          if (mainValEl) {
+            mainValEl.textContent = mainCost >= 0.01 ? `${mainTok.toLocaleString()} (≈ $${mainCost.toFixed(2)})` : mainTok.toLocaleString();
+          }
+          if (subValEl) {
+            subValEl.textContent = subCost >= 0.01 ? `${subTok.toLocaleString()} (≈ $${subCost.toFixed(2)})` : subTok.toLocaleString();
+          }
+        } else {
+          splitWrap.classList.add("hidden");
+        }
+      }
     } else {
       sessionSection.classList.add("hidden");
     }

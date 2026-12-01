@@ -576,7 +576,7 @@ function getConversationSortOrder() {
   }
 }
 
-function setConversationSortOrder(order) {
+function setConversationSortOrder(order, skipGatewaySync = false) {
   const normalized = order === "created" ? "created" : "recent";
   try {
     localStorage.setItem(CONV_SORT_STORAGE_KEY, normalized);
@@ -587,9 +587,33 @@ function setConversationSortOrder(order) {
   if (typeof currentTrajectories !== "undefined" && currentTrajectories) {
     renderConversationList(currentTrajectories, { forceReorder: true });
   }
+  if (!skipGatewaySync && typeof fetch === "function") {
+    fetch("/gateway/conversation-order", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderMode: normalized === "created" ? "creation" : "activity" }),
+    }).catch(() => {});
+  }
 }
 window.getConversationSortOrder = getConversationSortOrder;
 window.setConversationSortOrder = setConversationSortOrder;
+
+function syncMobileWebOrderModeFromGateway() {
+  if (typeof fetch !== "function") return;
+  fetch("/gateway/conversation-order", { credentials: "same-origin" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (!d || typeof d.orderMode !== "string") return;
+      const remoteOrder = d.orderMode === "creation" ? "created" : "recent";
+      if (getConversationSortOrder() !== remoteOrder) {
+        setConversationSortOrder(remoteOrder, true);
+      }
+    })
+    .catch(() => {});
+}
+setTimeout(syncMobileWebOrderModeFromGateway, 80);
+window.addEventListener("focus", syncMobileWebOrderModeFromGateway);
 
 function getConversationCreatedMs(item) {
   const raw = item?.createdTime || item?.trajectoryMetadata?.createdAt || item?.lastModifiedTime || 0;

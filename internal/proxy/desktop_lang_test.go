@@ -157,3 +157,18 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 		t.Fatalf("ZH RPC response mismatch: %s", string(zhOut))
 	}
 }
+
+func TestDesktopPowerToolsScriptIframeClipboardBridge(t *testing.T) {
+	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa} {
+		script := desktopPowerToolsScript(lang)
+		if !strings.Contains(script, "installSandboxedIframeClipboardBridge") {
+			t.Fatalf("desktopPowerToolsScript(%q) missing sandboxed iframe clipboard bridge", lang)
+		}
+		if !strings.Contains(script, "mgy:clipboard-write") {
+			t.Fatalf("desktopPowerToolsScript(%q) missing mgy:clipboard-write postMessage handler", lang)
+		}
+		if strings.Contains(strings.ToLower(script), "</script") {
+			t.Fatalf("desktopPowerToolsScript(%q) must never contain literal </script when inlined into HTML", lang)
+		}
+	}
+}

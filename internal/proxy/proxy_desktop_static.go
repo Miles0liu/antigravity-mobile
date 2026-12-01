@@ -98,7 +98,8 @@ func ClearDesktopStaticCache() {
 }
 
 func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
-	localized := localizeMainJSCheckedForLang(patchDesktopConversationOrder(rawUpstream, lang), lang)
+	patched := patchDesktopFileLimits(patchDesktopConversationOrder(rawUpstream, lang))
+	localized := localizeMainJSCheckedForLang(patched, lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
 

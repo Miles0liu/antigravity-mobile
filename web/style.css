@@ -13700,8 +13700,13 @@ dialog::backdrop {
   -webkit-overflow-scrolling: touch;
 }
 
+.ai-engine-pill-row:empty {
+  display: none;
+}
+
 .ai-engine-pill-row.compact {
-  padding: 2px 0 0;
+  margin-top: 4px;
+  padding: 2px 0 2px;
 }
 
 .ai-engine-pill {

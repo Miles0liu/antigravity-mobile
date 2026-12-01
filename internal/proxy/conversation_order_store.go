@@ -25,6 +25,7 @@ const (
 // ordering state shared between Desktop/Web and iOS/Mobile clients.
 type ConversationOrderPrefs struct {
 	OrderMode               string              `json:"orderMode"`
+	FolderOrderAnchored     bool                `json:"folderOrderAnchored,omitempty"`
 	PinnedFolderIDs         []string            `json:"pinnedFolderIds,omitempty"`
 	CustomFolderOrder       []string            `json:"customFolderOrder,omitempty"`
 	CustomConversationOrder map[string][]string `json:"customConversationOrder,omitempty"`
@@ -36,6 +37,7 @@ type ConversationOrderPrefs struct {
 // or Desktop/Web (raw project IDs & flat conversation arrays).
 type ConversationOrderPatch struct {
 	OrderMode                    *string              `json:"orderMode,omitempty"`
+	FolderOrderAnchored          *bool                `json:"folderOrderAnchored,omitempty"`
 	PinnedFolderIDs              *[]string            `json:"pinnedFolderIds,omitempty"`
 	CustomFolderOrder            *[]string            `json:"customFolderOrder,omitempty"`
 	CustomConversationOrder      *map[string][]string `json:"customConversationOrder,omitempty"`
@@ -50,6 +52,7 @@ type ConversationOrderPatch struct {
 // ConversationOrderStatusResponse returns both canonical (iOS) and Web-ready projections.
 type ConversationOrderStatusResponse struct {
 	OrderMode                    string              `json:"orderMode"`
+	FolderOrderAnchored          bool                `json:"folderOrderAnchored"`
 	PinnedFolderIDs              []string            `json:"pinnedFolderIds"`
 	CustomFolderOrder            []string            `json:"customFolderOrder"`
 	CustomConversationOrder      map[string][]string `json:"customConversationOrder"`
@@ -303,6 +306,7 @@ func (s *conversationOrderPrefsStore) ensureLoadedLocked() {
 		return
 	}
 	s.prefs.OrderMode = normalizeConversationOrderMode(disk.OrderMode)
+	s.prefs.FolderOrderAnchored = disk.FolderOrderAnchored
 	s.prefs.PinnedFolderIDs = dedupeNonEmptyStrings(disk.PinnedFolderIDs, canonicalizeFolderID)
 	s.prefs.CustomFolderOrder = dedupeNonEmptyStrings(disk.CustomFolderOrder, canonicalizeFolderID)
 	s.prefs.PinnedConversationOrder = dedupeNonEmptyStrings(disk.PinnedConversationOrder, nil)
@@ -373,6 +377,7 @@ func buildConversationOrderStatusResponse(prefs ConversationOrderPrefs) Conversa
 
 	return ConversationOrderStatusResponse{
 		OrderMode:                    normalizeConversationOrderMode(prefs.OrderMode),
+		FolderOrderAnchored:          prefs.FolderOrderAnchored,
 		PinnedFolderIDs:              pinnedFolders,
 		CustomFolderOrder:            customFolders,
 		CustomConversationOrder:      convoMap,
@@ -408,6 +413,9 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 
 	if patch.OrderMode != nil {
 		s.prefs.OrderMode = normalizeConversationOrderMode(*patch.OrderMode)
+	}
+	if patch.FolderOrderAnchored != nil {
+		s.prefs.FolderOrderAnchored = *patch.FolderOrderAnchored
 	}
 	if patch.PinnedFolderIDs != nil {
 		s.prefs.PinnedFolderIDs = dedupeNonEmptyStrings(*patch.PinnedFolderIDs, canonicalizeFolderID)

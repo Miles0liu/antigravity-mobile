@@ -461,7 +461,7 @@
       Listing: "正在列出", Listed: "已列出", Searching: "正在搜索", Searched: "已搜索",
       Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在检查", Checked: "已检查",
       "Running command": "正在运行命令", "Exploring": "正在探索", "Explored": "已探索",
-      "Working": "工作中", "Thinking": "思考中"
+      "Working": "工作中", "Thinking": "思考中", "Compacting": "压缩中"
     },
     "zh-hant": {
       Reading: "正在讀取", Read: "已讀取", Editing: "正在編輯", Edited: "已編輯",
@@ -470,7 +470,7 @@
       Listing: "正在列出", Listed: "已列出", Searching: "正在搜尋", Searched: "已搜尋",
       Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在檢查", Checked: "已檢查",
       "Running command": "正在執行指令", "Exploring": "正在探索", "Explored": "已探索",
-      "Working": "工作中", "Thinking": "思考中"
+      "Working": "工作中", "Thinking": "思考中", "Compacting": "壓縮中"
     },
     "ja": {
       Reading: "読み込み中", Read: "読み込み済み", Editing: "編集中", Edited: "編集済み",
@@ -479,7 +479,7 @@
       Listing: "一覧表示中", Listed: "一覧表示済み", Searching: "検索中", Searched: "検索済み",
       Analyzing: "分析中", Analyzed: "分析済み", Checking: "確認中", Checked: "確認済み",
       "Running command": "コマンドを実行中", "Exploring": "探索中", "Explored": "探索済み",
-      "Working": "作業中", "Thinking": "思考中"
+      "Working": "作業中", "Thinking": "思考中", "Compacting": "圧縮中"
     }
   };
 
@@ -508,19 +508,41 @@
     return rect.bottom >= -140 && rect.top <= vh + 140;
   }
 
+  const RE_TRAILING_ELAPSED = /(\s*·\s*\d+(?:m\s*\d+s|s))$/i;
+
   function queueInlineTextNode(textNode, sourceModule, kind) {
     if (!textNode || textNode.nodeType !== 3 || !textNode.isConnected) return;
     if (isInsideProtectedTag(textNode)) return;
     const parent = textNode.parentElement;
     if (parent && (parent.classList.contains("sr-only") || parent.getAttribute("aria-hidden") === "true")) return;
+    // Wait for Antigravity's ~250ms slot-transition animation ([data-slot]) to settle into the full text node
+    if (parent && parent.closest && parent.closest("[data-slot]")) {
+      if (!state.slotRetryTimer) {
+        state.slotRetryTimer = setTimeout(() => {
+          state.slotRetryTimer = null;
+          scheduleDomScan();
+        }, 280);
+      }
+      return;
+    }
 
     const raw = textNode.nodeValue || "";
-    const trimmed = raw.trim();
-    if (!trimmed) return;
+    const rawTrimmed = raw.trim();
+    if (!rawTrimmed) return;
 
     const prev = state.textOrigMap.get(textNode);
     if (prev && raw === prev.tr) {
       return; // Already showing our translation
+    }
+
+    let trimmed = rawTrimmed;
+    let timerSuffix = "";
+    if (kind === "focus" || kind === "tool_title") {
+      const mElapsed = RE_TRAILING_ELAPSED.exec(rawTrimmed);
+      if (mElapsed && mElapsed.index > 0) {
+        trimmed = rawTrimmed.slice(0, mElapsed.index).trim();
+        timerSuffix = mElapsed[1];
+      }
     }
 
     const lang = effectiveTargetLang();
@@ -530,14 +552,14 @@
     if (kind === "tool_title" || kind === "focus") {
       const localTr = tryLocalToolLabelTranslate(trimmed, lang);
       if (localTr) {
-        applyTranslatedTextNode(textNode, trimmed, localTr);
+        applyTranslatedTextNode(textNode, rawTrimmed, localTr + timerSuffix);
         return;
       }
     }
 
     const ck = getCacheKey(kind, lang, trimmed);
     if (state.cache.has(ck)) {
-      applyTranslatedTextNode(textNode, trimmed, state.cache.get(ck));
+      applyTranslatedTextNode(textNode, rawTrimmed, state.cache.get(ck) + timerSuffix);
       return;
     }
     const failUntil = state.failedUntil.get(ck) || 0;
@@ -554,7 +576,7 @@
       set = new Set();
       bucket.set(trimmed, set);
     }
-    set.add(textNode);
+    set.add({ node: textNode, rawTrimmed: rawTrimmed, timerSuffix: timerSuffix });
 
     if (!state.inlineTimer) {
       state.inlineTimer = setTimeout(flushInlineQueues, 140);
@@ -581,20 +603,20 @@
       const nodesById = new Map();
       let idx = 0;
 
-      for (const [orig, nodeSet] of textMap.entries()) {
-        const liveNodes = Array.from(nodeSet).filter((n) => n && n.isConnected);
-        if (!liveNodes.length) continue;
+      for (const [orig, entrySet] of textMap.entries()) {
+        const liveEntries = Array.from(entrySet).filter((e) => e && e.node && e.node.isConnected);
+        if (!liveEntries.length) continue;
         const ck = getCacheKey(kind, lang, orig);
         if (state.cache.has(ck)) {
           const cached = state.cache.get(ck);
-          liveNodes.forEach((n) => applyTranslatedTextNode(n, orig, cached));
+          liveEntries.forEach((e) => applyTranslatedTextNode(e.node, e.rawTrimmed, cached + (e.timerSuffix || "")));
           continue;
         }
         if (state.inFlight.has(ck)) continue;
         state.inFlight.add(ck);
         const id = "i" + (idx++);
         batchItems.push({ id: id, text: orig, ck: ck });
-        nodesById.set(id, { orig: orig, ck: ck, nodes: liveNodes });
+        nodesById.set(id, { orig: orig, ck: ck, entries: liveEntries });
         if (batchItems.length >= 16) break;
       }
 
@@ -607,12 +629,15 @@
             const tr = translations && translations[it.id];
             const info = nodesById.get(it.id);
             if (tr && tr.trim()) {
-              state.cache.set(it.ck, tr.trim());
+              const cleanTr = tr.trim();
+              state.cache.set(it.ck, cleanTr);
               if (info) {
-                info.nodes.forEach((n) => {
-                  const cur = (n.nodeValue || "").trim();
-                  if (cur === info.orig) {
-                    applyTranslatedTextNode(n, info.orig, tr.trim());
+                info.entries.forEach((e) => {
+                  const cur = (e.node.nodeValue || "").trim();
+                  if (cur === e.rawTrimmed || cur.startsWith(info.orig)) {
+                    const mCur = RE_TRAILING_ELAPSED.exec(cur);
+                    const curSuffix = (mCur && mCur.index > 0) ? mCur[1] : (e.timerSuffix || "");
+                    applyTranslatedTextNode(e.node, cur || e.rawTrimmed, cleanTr + curSuffix);
                   }
                 });
               }
@@ -878,10 +903,20 @@
     const lang = effectiveTargetLang();
     if (isEnglishTarget(lang)) return;
 
-    const containers = document.querySelectorAll("[data-step-rows]");
-    if (!containers.length) return;
-
     const userRecentlyActive = (Date.now() - state.lastUserActivityAt) < 120000;
+
+    // 0. Live Focus / status rows rendered below the thinking drawer or at turn root
+    //    (e.g. [data-testid="agent-loading"] sits outside [data-step-rows] inside [data-testid="agent-response"])
+    if (state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled) {
+      document.querySelectorAll('[data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="side-question-tool-status"], [data-testid="side-question-waiting-status"]').forEach((bar) => {
+        if (!isElementNearViewport(bar)) return;
+        collectLeafTextNodes(bar).forEach((tn) => {
+          queueInlineTextNode(tn, "desktop.focus_live", "focus");
+        });
+      });
+    }
+
+    const containers = document.querySelectorAll("[data-step-rows]");
 
     containers.forEach((root) => {
       // 1. Step Plan checklist items (only near viewport to avoid off-screen API burn)
@@ -894,23 +929,20 @@
         });
       }
 
-      // 2. Live Focus / active tool status bar
-      if (state.prefs.focusTranslateEnabled) {
-        root.querySelectorAll('[data-testid="ephemeral-tool-status"]').forEach((bar) => {
-          if (!isElementNearViewport(bar)) return;
-          collectLeafTextNodes(bar).forEach((tn) => {
-            queueInlineTextNode(tn, "desktop.focus_live", "focus");
-          });
-        });
-      }
-
-      // 3. Tool group collapsible summary header ONLY (never expanded tool outputs or live elapsed timer!)
-      if (state.prefs.stepDetailTranslateEnabled) {
-        root.querySelectorAll('[data-testid="tool-group-collapsible"]').forEach((btn) => {
+      // 2. Collapsible summary headers & inline single-step headers ONLY (never expanded tool outputs or live elapsed timer!)
+      if (state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled) {
+        root.querySelectorAll('[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"], [data-testid="progress-updates-collapsible"], [data-testid="subagent-group-collapsible"]').forEach((btn) => {
           if (!isElementNearViewport(btn)) return;
           collectLeafTextNodes(btn).forEach((tn) => {
             if (tn.parentElement && tn.parentElement.closest('[data-testid="tool-group-elapsed"]')) return;
             queueInlineTextNode(tn, "desktop.tool_group", "tool_title");
+          });
+        });
+        root.querySelectorAll(":scope > div > .group.flex.w-full.min-w-0.items-center.min-h-8").forEach((row) => {
+          if (!isElementNearViewport(row)) return;
+          collectLeafTextNodes(row).forEach((tn) => {
+            if (tn.parentElement && tn.parentElement.closest('[data-testid="tool-group-elapsed"], [data-screenshot-volatile]')) return;
+            queueInlineTextNode(tn, "desktop.step_header", "tool_title");
           });
         });
       }
@@ -949,7 +981,8 @@
 
         // Translate sealed English agent reply prose blocks (skipping code blocks & actively streaming tail bubble)
         const allBubbles = Array.from(root.querySelectorAll('[data-testid="agent-message-bubble"]'));
-        const hasActiveTurnSpinner = !!root.querySelector('[data-testid="ephemeral-tool-status"], [data-testid="tool-group-elapsed"]');
+        const turnHost = root.closest('[data-testid="agent-response"]') || root;
+        const hasActiveTurnSpinner = !!turnHost.querySelector('[data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="tool-group-elapsed"]');
         allBubbles.forEach((bubble, bIdx) => {
           if (!isElementNearViewport(bubble)) return;
           const isActivelyStreamingTail = hasActiveTurnSpinner && bIdx === allBubbles.length - 1 && !bubble.nextElementSibling;
@@ -1006,6 +1039,7 @@
     w5h: "5h",
     wWeek: "Week",
     engineOff: "Off",
+    engineUnset: "Unset",
     engineBuiltin: "Built-in"
   } : IS_JA ? {
     title: "残りクォータ",
@@ -1016,6 +1050,7 @@
     w5h: "5h",
     wWeek: "週",
     engineOff: "オフ",
+    engineUnset: "未設定",
     engineBuiltin: "内蔵"
   } : IS_ZH_HANT ? {
     title: "模型剩餘額度",
@@ -1026,6 +1061,7 @@
     w5h: "5時",
     wWeek: "每週",
     engineOff: "已關閉",
+    engineUnset: "未設定",
     engineBuiltin: "內建"
   } : {
     title: "模型剩余额度",
@@ -1036,13 +1072,16 @@
     w5h: "5小时",
     wWeek: "每周",
     engineOff: "已关闭",
+    engineUnset: "未配置",
     engineBuiltin: "内置"
   };
 
   function shortEngineTag() {
     const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.nextPromptEnabled);
     if (!anyOn) return QL.engineOff;
-    if (!state.usingCustomEngine) return QL.engineBuiltin;
+    if (!state.usingCustomEngine) {
+      return String(state.prefs.engineMode || "").toLowerCase() === "builtin" ? QL.engineBuiltin : QL.engineUnset;
+    }
     const base = String(state.prefs.customBaseUrl || "").toLowerCase();
     const mdl = String(state.prefs.customModel || state.modelName || "");
     if (base.includes("deepseek") || mdl.toLowerCase().includes("deepseek")) return "DeepSeek";
@@ -1061,7 +1100,8 @@
     const tag = document.getElementById("mgy-desktop-ai-tag");
     if (!dot || !btn) return;
     const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.nextPromptEnabled);
-    dot.style.background = !anyOn ? "#64748b" : (state.usingCustomEngine ? "#22c55e" : "#38bdf8");
+    const isBuiltin = String(state.prefs.engineMode || "").toLowerCase() === "builtin";
+    dot.style.background = !anyOn ? "#64748b" : (state.usingCustomEngine ? "#22c55e" : (isBuiltin ? "#38bdf8" : "#f59e0b"));
     if (tag) tag.textContent = shortEngineTag();
     btn.title = L.modalTitle + (state.modelName ? (" (" + state.modelName + ")") : "");
   }
@@ -1513,12 +1553,25 @@
     return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
+  function effectiveEngineDisplayLabel(forNextPrompt) {
+    if (forNextPrompt) {
+      const npMode = String(state.prefs.nextPromptEngineMode || "").toLowerCase();
+      if (!npMode || npMode === "inherit") return effectiveEngineDisplayLabel(false);
+      if (state.nextPromptUsingCustomEngine) return state.nextPromptModelName || QL.engineUnset;
+      if (npMode === "builtin") return state.nextPromptModelName || QL.engineBuiltin;
+      return QL.engineUnset;
+    }
+    if (state.usingCustomEngine) return state.modelName || QL.engineUnset;
+    if (String(state.prefs.engineMode || "").toLowerCase() === "builtin") return state.modelName || QL.engineBuiltin;
+    return QL.engineUnset;
+  }
+
   function renderModalBody(body) {
     if (!body) return;
     body.textContent = "";
     const sub = document.getElementById("mgy-ai-active-engine-sub");
     if (sub) {
-      sub.textContent = (state.modelName || "Antigravity Built-in") + " · " + effectiveTargetLang();
+      sub.textContent = effectiveEngineDisplayLabel(false) + " · " + effectiveTargetLang();
     }
     if (state.activeTab === "logs") {
       renderLogsTab(body);
@@ -1628,10 +1681,10 @@
 
     const isNP = state.engineTarget === "next_prompt";
     const baseProviders = state.providers.length ? state.providers : [
-      { id: "builtin", name: "Antigravity 内置（默认）", defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false },
-      { id: "openai", name: "OpenAI 兼容接口", defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+      { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口")), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
         { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
-      ] }
+      ] },
+      { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false }
     ];
     const providers = isNP
       ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
@@ -1639,7 +1692,7 @@
 
     let curMode = isNP
       ? (state.prefs.nextPromptEngineMode || "inherit").toLowerCase()
-      : (state.prefs.engineMode || "builtin").toLowerCase();
+      : (state.prefs.engineMode || "openai").toLowerCase();
     const provSel = document.createElement("select");
     provSel.className = "mgy-ai-select";
     providers.forEach((p) => {
@@ -1648,11 +1701,9 @@
       o.textContent = p.name || p.id;
       provSel.appendChild(o);
     });
-    provSel.value = providers.some((p) => p.id === curMode) ? curMode : (isNP ? "inherit" : "builtin");
+    provSel.value = providers.some((p) => p.id === curMode) ? curMode : (isNP ? "inherit" : "openai");
 
-    const activeEffectiveLabel = isNP
-      ? (state.nextPromptModelName || state.modelName || "Antigravity Built-in")
-      : (state.modelName || "Antigravity Built-in");
+    const activeEffectiveLabel = effectiveEngineDisplayLabel(isNP);
     const provRow = document.createElement("div");
     provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>${escHtml(L.provider)}</span><span style="opacity:0.85;">${escHtml(activeEffectiveLabel)}</span></div>`;
     provRow.appendChild(provSel);
@@ -1676,10 +1727,19 @@
     modelInput.value = isNP ? (state.prefs.nextPromptCustomModel || "") : (state.prefs.customModel || "");
     const recChipsWrap = document.createElement("div");
     recChipsWrap.className = "mgy-ai-chips";
+    recChipsWrap.style.cssText = "display:none;margin-top:8px;";
     const remoteModelsWrap = document.createElement("div");
-    remoteModelsWrap.className = "mgy-ai-chips";
-    remoteModelsWrap.style.maxHeight = "120px";
-    remoteModelsWrap.style.overflowY = "auto";
+    remoteModelsWrap.style.cssText = "display:none;flex-direction:column;gap:6px;margin-top:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(148,163,184,0.18);background:rgba(148,163,184,0.05);";
+
+    function syncModelChipActiveStates() {
+      const curModel = (modelInput.value || "").trim();
+      recChipsWrap.querySelectorAll("button[data-model-id]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-model-id") === curModel);
+      });
+      remoteModelsWrap.querySelectorAll("button[data-model-id]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-model-id") === curModel);
+      });
+    }
 
     function currentSpec() {
       return providers.find((p) => p.id === provSel.value) || providers[0];
@@ -1707,6 +1767,8 @@
       if (fromProviderChange) {
         baseInput.value = spec.defaultBaseUrl || "";
         modelInput.value = spec.defaultModel || "";
+        remoteModelsWrap.textContent = "";
+        remoteModelsWrap.style.display = "none";
       }
       baseInput.placeholder = spec.defaultBaseUrl || "";
       const savedMasked = !state.pendingClearKey ? currentSavedMaskedKey(spec) : "";
@@ -1715,6 +1777,7 @@
 
       presetsWrap.textContent = "";
       if (Array.isArray(spec.endpointPresets) && spec.endpointPresets.length) {
+        presetsWrap.style.display = "block";
         const lbl = document.createElement("div");
         lbl.className = "mgy-ai-sub";
         lbl.style.marginBottom = "4px";
@@ -1732,15 +1795,20 @@
             if (!modelInput.value.trim() || spec.endpointPresets.some((x) => x.defaultModel === modelInput.value.trim())) {
               modelInput.value = ep.defaultModel || "";
             }
+            remoteModelsWrap.textContent = "";
+            remoteModelsWrap.style.display = "none";
             syncCustomFields(false);
           });
           chips.appendChild(c);
         });
         presetsWrap.appendChild(chips);
+      } else {
+        presetsWrap.style.display = "none";
       }
 
       keyInfoRow.textContent = "";
       if (savedMasked) {
+        keyInfoRow.style.display = "flex";
         const s = document.createElement("span");
         s.textContent = L.apiKeySaved + savedMasked;
         const clr = document.createElement("button");
@@ -1754,22 +1822,29 @@
         });
         keyInfoRow.appendChild(s);
         keyInfoRow.appendChild(clr);
+      } else {
+        keyInfoRow.style.display = "none";
       }
 
       recChipsWrap.textContent = "";
-      if (Array.isArray(spec.recommendedModels)) {
+      if (Array.isArray(spec.recommendedModels) && spec.recommendedModels.length) {
+        recChipsWrap.style.display = "flex";
         spec.recommendedModels.forEach((mId) => {
           const c = document.createElement("button");
           c.type = "button";
+          c.setAttribute("data-model-id", mId);
           c.className = "mgy-ai-chip" + (modelInput.value.trim() === mId ? " active" : "");
           c.textContent = mId;
           c.addEventListener("click", () => {
             modelInput.value = mId;
-            syncCustomFields(false);
+            syncModelChipActiveStates();
           });
           recChipsWrap.appendChild(c);
         });
+      } else {
+        recChipsWrap.style.display = "none";
       }
+      syncModelChipActiveStates();
     }
 
     const baseGroup = document.createElement("div");
@@ -1781,10 +1856,19 @@
     keyGroup.appendChild(keyInput);
     keyGroup.appendChild(keyInfoRow);
 
+    baseInput.addEventListener("input", () => {
+      remoteModelsWrap.textContent = "";
+      remoteModelsWrap.style.display = "none";
+      syncCustomFields(false);
+    });
+    modelInput.addEventListener("input", () => {
+      syncModelChipActiveStates();
+    });
+
     const modelGroup = document.createElement("div");
     const modelHdr = document.createElement("div");
-    modelHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;";
-    modelHdr.innerHTML = `<span class="mgy-ai-sub">${escHtml(L.modelId)}</span>`;
+    modelHdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;";
+    modelHdr.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${escHtml(L.modelId)}</span>`;
     const fetchBtn = document.createElement("button");
     fetchBtn.type = "button";
     fetchBtn.className = "mgy-ai-chip";
@@ -1793,6 +1877,7 @@
       fetchBtn.disabled = true;
       fetchBtn.textContent = L.fetching;
       remoteModelsWrap.textContent = "";
+      remoteModelsWrap.style.display = "none";
       try {
         const res = await fetch("/gateway/ai-assist/models", {
           method: "POST",
@@ -1806,24 +1891,39 @@
         });
         const data = await res.json();
         const models = Array.isArray(data.models) ? data.models : [];
+        remoteModelsWrap.style.display = "flex";
         if (data.error) {
           remoteModelsWrap.innerHTML = `<span style="color:#f87171;font-size:11.5px;">${escHtml(data.error)}</span>`;
         } else if (!models.length) {
-          remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub">未返回模型</span>`;
+          remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型"))}</span>`;
         } else {
-          models.slice(0, 40).forEach((m) => {
+          const shown = models.slice(0, 60);
+          const cap = document.createElement("div");
+          cap.className = "mgy-ai-sub";
+          cap.style.cssText = "margin-top:0;font-size:11px;opacity:0.72;";
+          cap.textContent = IS_EN
+            ? `Fetched models (${models.length})`
+            : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`));
+          const listBox = document.createElement("div");
+          listBox.className = "mgy-ai-chips";
+          listBox.style.cssText = "max-height:132px;overflow-y:auto;padding-top:2px;";
+          shown.forEach((m) => {
             const c = document.createElement("button");
             c.type = "button";
+            c.setAttribute("data-model-id", m.id);
             c.className = "mgy-ai-chip" + (modelInput.value.trim() === m.id ? " active" : "");
             c.textContent = m.id;
             c.addEventListener("click", () => {
               modelInput.value = m.id;
-              syncCustomFields(false);
+              syncModelChipActiveStates();
             });
-            remoteModelsWrap.appendChild(c);
+            listBox.appendChild(c);
           });
+          remoteModelsWrap.appendChild(cap);
+          remoteModelsWrap.appendChild(listBox);
         }
       } catch (err) {
+        remoteModelsWrap.style.display = "flex";
         remoteModelsWrap.innerHTML = `<span style="color:#f87171;font-size:11.5px;">${escHtml(err.message)}</span>`;
       } finally {
         fetchBtn.disabled = false;
@@ -1876,7 +1976,7 @@
           }
         } else {
           patch = {
-            engineMode: mode === "builtin" ? "" : mode,
+            engineMode: mode,
             customBaseUrl: mode === "builtin" ? "" : baseInput.value.trim(),
             customModel: mode === "builtin" ? "" : modelInput.value.trim()
           };
@@ -1975,7 +2075,7 @@
     applyStatusPayload(data);
     updateFooterButtonDot();
     const sub = document.getElementById("mgy-ai-active-engine-sub");
-    if (sub) sub.textContent = (state.modelName || "Antigravity Built-in") + " · " + effectiveTargetLang();
+    if (sub) sub.textContent = effectiveEngineDisplayLabel(false) + " · " + effectiveTargetLang();
     try { window.dispatchEvent(new CustomEvent("mgy-ai-prefs-updated", { detail: state.prefs })); } catch (_) {}
   }
 

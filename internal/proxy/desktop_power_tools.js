@@ -49,6 +49,9 @@
     turnCache: "Cache Read",
     turnThink: "Thinking",
     sessTotal: "Session Total",
+    sessSplitTitle: "Session Token Breakdown",
+    sessMainLabel: (steps) => steps > 0 ? `Main Chat (${steps} steps)` : "Main Chat",
+    sessSubLabel: (n, steps) => steps > 0 ? `Subagents ×${n} (${steps} steps)` : `Subagents ×${n}`,
     cacheHit: "Cache Hit Rate",
     genSpeed: "Gen Speed",
     estCost: "Est. API Value",
@@ -99,7 +102,16 @@
     notifActionTitle: "Approval Required",
     notifErrorTitle: "Execution Error",
     notifClickView: "View conversation",
-    notifTestBody: "Browser alert chime, title indicator, and toast banner are working."
+    notifTestBody: "Browser alert chime, title indicator, and toast banner are working.",
+    copiedToast: "Copied to clipboard",
+    filePreviewTitle: "Inline preview size limit",
+    filePreviewDesc: "Files above this limit disable inline preview to protect browser memory and offer direct download only.",
+    fileDownloadTitle: "Max single-file download limit",
+    fileDownloadDesc: "Streamed directly from gateway disk without JS memory buffering.",
+    fileUnlimited: "Unlimited",
+    previewBlockedMsg: (sizeMB, capMB) => `File size (${sizeMB} MB) exceeds the ${capMB} MB inline preview limit. Preview is disabled; please download directly below.`,
+    downloadBlockedMsg: (sizeMB, capMB) => `File (${sizeMB} MB) exceeds your ${capMB} MB download limit. You can raise it in Settings -> General.`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `Direct Download (${sizeMB} MB)` : "Direct Download"
   } : IS_JA ? {
     turnFmt: (cur, tot) => `${cur} / ${tot}`,
     turnTip: (cur, tot) => `${cur}/${tot} ターン · 会話アウトライン`,
@@ -119,6 +131,9 @@
     turnCache: "キャッシュ読取",
     turnThink: "思考トークン",
     sessTotal: "セッション累計",
+    sessSplitTitle: "累計トークン内訳",
+    sessMainLabel: (steps) => steps > 0 ? `メイン会話 (${steps} ステップ)` : "メイン会話",
+    sessSubLabel: (n, steps) => steps > 0 ? `サブエージェント ×${n} (${steps} ステップ)` : `サブエージェント ×${n}`,
     cacheHit: "キャッシュ効率",
     genSpeed: "生成速度",
     estCost: "API 換算価値",
@@ -169,7 +184,16 @@
     notifActionTitle: "承認・入力待ち",
     notifErrorTitle: "エラー発生",
     notifClickView: "会話を開く",
-    notifTestBody: "ブラウザ通知・サウンド・バナーは正常に動作しています。"
+    notifTestBody: "ブラウザ通知・サウンド・バナーは正常に動作しています。",
+    copiedToast: "クリップボードにコピーしました",
+    filePreviewTitle: "オンラインプレビュー上限サイズ",
+    filePreviewDesc: "上限を超えるファイルはブラウザ負荷防止のためプレビューを禁止し、直接ダウンロードのみ許可します。",
+    fileDownloadTitle: "単一ファイルの最大ダウンロード上限",
+    fileDownloadDesc: "ゲートウェイからメモリを介さず直接ストリーミング転送します。",
+    fileUnlimited: "無制限",
+    previewBlockedMsg: (sizeMB, capMB) => `ファイルサイズ（${sizeMB} MB）がプレビュー上限（${capMB} MB）を超えているためプレビューできません。下のボタンから直接ダウンロードしてください。`,
+    downloadBlockedMsg: (sizeMB, capMB) => `ファイル（${sizeMB} MB）がダウンロード上限（${capMB} MB）を超えています。設定の「一般」で変更できます。`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接ダウンロード (${sizeMB} MB)` : "直接ダウンロード"
   } : IS_ZH_HANT ? {
     turnFmt: (cur, tot) => `第 ${cur}/${tot} 輪`,
     turnTip: (cur, tot) => `第 ${cur}/${tot} 輪 · 點擊展開對話大綱`,
@@ -189,6 +213,9 @@
     turnCache: "快取讀取",
     turnThink: "思考消耗",
     sessTotal: "會話累計",
+    sessSplitTitle: "累計消耗分項明細",
+    sessMainLabel: (steps) => steps > 0 ? `主對話（${steps} 步）` : "主對話",
+    sessSubLabel: (n, steps) => steps > 0 ? `子智慧體 ×${n}（${steps} 步）` : `子智慧體 ×${n}`,
     cacheHit: "快取命中率",
     genSpeed: "生成速度",
     estCost: "折算 API 價值",
@@ -239,7 +266,16 @@
     notifActionTitle: "等待審批或輸入",
     notifErrorTitle: "任務執行出錯",
     notifClickView: "點擊切換至該對話",
-    notifTestBody: "提示音、標籤頁狀態與頁內通知橫幅運作正常。"
+    notifTestBody: "提示音、標籤頁狀態與頁內通知橫幅運作正常。",
+    copiedToast: "已複製到剪貼簿",
+    filePreviewTitle: "線上預覽大小上限",
+    filePreviewDesc: "超過該大小的檔案將禁止線上預覽以避免頁面卡頓，僅允許流式下載。",
+    fileDownloadTitle: "單一檔案最大下載上限",
+    fileDownloadDesc: "透過閘道磁碟流式直傳，不佔用瀏覽器記憶體。",
+    fileUnlimited: "不限制",
+    previewBlockedMsg: (sizeMB, capMB) => `檔案大小（${sizeMB} MB）超過目前線上預覽上限（${capMB} MB），已禁止預覽，請點擊下方按鈕直接下載。`,
+    downloadBlockedMsg: (sizeMB, capMB) => `檔案（${sizeMB} MB）超過目前設定的最大下載上限（${capMB} MB），可在「設定 -> 通用」中調高。`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接下載原檔案 (${sizeMB} MB)` : "直接下載原檔案"
   } : {
     turnFmt: (cur, tot) => `第 ${cur}/${tot} 轮`,
     turnTip: (cur, tot) => `第 ${cur}/${tot} 轮 · 点击展开对话大纲`,
@@ -259,6 +295,9 @@
     turnCache: "缓存读取",
     turnThink: "思考消耗",
     sessTotal: "会话累计",
+    sessSplitTitle: "累计消耗分项明细",
+    sessMainLabel: (steps) => steps > 0 ? `主对话（${steps} 步）` : "主对话",
+    sessSubLabel: (n, steps) => steps > 0 ? `子智能体 ×${n}（${steps} 步）` : `子智能体 ×${n}`,
     cacheHit: "缓存命中率",
     genSpeed: "生成速度",
     estCost: "折算 API 价值",
@@ -309,8 +348,360 @@
     notifActionTitle: "等待审批确认",
     notifErrorTitle: "任务运行出错",
     notifClickView: "点击切换至该对话",
-    notifTestBody: "提示音、标签页提醒与页内通知卡片均工作正常。"
+    notifTestBody: "提示音、标签页提醒与页内通知卡片均工作正常。",
+    copiedToast: "已复制到剪贴板",
+    filePreviewTitle: "文件在线预览大小上限",
+    filePreviewDesc: "超过该大小的文件将禁止在线预览以保护浏览器内存，仅允许流式下载。",
+    fileDownloadTitle: "单文件最大下载上限",
+    fileDownloadDesc: "通过网关磁盘流式直传，不占用浏览器 JS 内存。",
+    fileUnlimited: "不限制",
+    previewBlockedMsg: (sizeMB, capMB) => `文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请点击下方按钮直接下载。`,
+    downloadBlockedMsg: (sizeMB, capMB) => `文件（${sizeMB} MB）超过当前设置的最大下载上限（${capMB} MB），可在「设置 -> 通用」中调高或设为不限制。`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接下载原文件 (${sizeMB} MB)` : "直接下载原文件"
   };
+
+  // ---- Sandboxed HTML Artifact / Embed Iframe Clipboard Bridge ----
+  // Electron grants `clipboard-sanitized-write` to opaque-origin `sandbox="allow-scripts"` iframes,
+  // whereas standard browsers block `navigator.clipboard.writeText` without `allow="clipboard-write"`
+  // and omit `navigator.clipboard` altogether on non-HTTPS LAN origins.
+
+  const IFRAME_CLIPBOARD_BRIDGE_BODY = `(function(){
+    if (window.__MGY_IFRAME_CLIPBOARD_BRIDGE__) return;
+    window.__MGY_IFRAME_CLIPBOARD_BRIDGE__ = true;
+    var seq = 0;
+    var pending = Object.create(null);
+    window.addEventListener("message", function(e) {
+      if (!e || e.source !== window.parent || !e.data || e.data.type !== "mgy:clipboard-write:ack") return;
+      var entry = pending[e.data.id];
+      if (!entry) return;
+      delete pending[e.data.id];
+      clearTimeout(entry.timer);
+      if (e.data.ok !== false) entry.resolve();
+      else entry.reject(new Error(e.data.error || "Clipboard write failed"));
+    });
+    function execCopySync(text) {
+      try {
+        var host = document.body || document.documentElement;
+        if (!host) return false;
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.setAttribute("aria-hidden", "true");
+        ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+        var prev = document.activeElement;
+        host.appendChild(ta);
+        try { ta.focus({ preventScroll: true }); } catch (_) { try { ta.focus(); } catch (__) {} }
+        ta.select();
+        try { ta.setSelectionRange(0, text.length); } catch (_) {}
+        var ok = false;
+        try { ok = !!document.execCommand("copy"); } catch (_) {}
+        ta.remove();
+        if (prev && prev !== ta && typeof prev.focus === "function") {
+          try { prev.focus({ preventScroll: true }); } catch (_) {}
+        }
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+    var nav = window.navigator;
+    if (!nav) return;
+    var origClipboard = null;
+    try { origClipboard = nav.clipboard || null; } catch (_) {}
+    var origWriteText = origClipboard && typeof origClipboard.writeText === "function"
+      ? origClipboard.writeText.bind(origClipboard)
+      : null;
+    function bridgeWriteText(rawText) {
+      var text = String(rawText == null ? "" : rawText);
+      var syncOk = execCopySync(text);
+      var nativePromise = null;
+      if (origWriteText) {
+        try { nativePromise = origWriteText(text); } catch (_) { nativePromise = null; }
+      }
+      function postToHost(alreadyCopied) {
+        if (!window.parent || window.parent === window || typeof window.parent.postMessage !== "function") {
+          return alreadyCopied ? Promise.resolve() : Promise.reject(new Error("Clipboard unavailable"));
+        }
+        return new Promise(function(resolve, reject) {
+          var id = "mgy_cb_" + (++seq) + "_" + Date.now();
+          var timer = setTimeout(function() {
+            if (!pending[id]) return;
+            delete pending[id];
+            resolve();
+          }, 300);
+          pending[id] = { resolve: resolve, reject: reject, timer: timer };
+          try {
+            window.parent.postMessage({
+              type: "mgy:clipboard-write",
+              id: id,
+              text: text,
+              syncCopied: !!alreadyCopied
+            }, "*");
+          } catch (err) {
+            delete pending[id];
+            clearTimeout(timer);
+            if (alreadyCopied) resolve();
+            else reject(err);
+          }
+        });
+      }
+      if (nativePromise && typeof nativePromise.then === "function") {
+        return nativePromise.then(
+          function() {
+            try {
+              if (window.parent && window.parent !== window) {
+                window.parent.postMessage({
+                  type: "mgy:clipboard-write",
+                  id: "mgy_cb_native_" + (++seq),
+                  text: text,
+                  syncCopied: true
+                }, "*");
+              }
+            } catch (_) {}
+          },
+          function() { return postToHost(syncOk); }
+        );
+      }
+      return postToHost(syncOk);
+    }
+    function fallbackWriteItems(items, fallbackErr) {
+      if (Array.isArray(items) && items.length > 0 && items[0] && typeof items[0].getType === "function") {
+        return items[0].getType("text/plain")
+          .then(function(blob) { return blob.text(); })
+          .then(function(txt) { return bridgeWriteText(txt); });
+      }
+      return Promise.reject(fallbackErr);
+    }
+    function bridgeWrite(items) {
+      if (origClipboard && typeof origClipboard.write === "function") {
+        try {
+          return origClipboard.write(items).catch(function(err) { return fallbackWriteItems(items, err); });
+        } catch (_) {}
+      }
+      return fallbackWriteItems(items, new Error("ClipboardItem write unavailable"));
+    }
+    try {
+      if (origClipboard) {
+        try {
+          Object.defineProperty(origClipboard, "writeText", { configurable: true, writable: true, value: bridgeWriteText });
+          return;
+        } catch (_) {}
+        if (typeof Clipboard !== "undefined" && Clipboard.prototype) {
+          try {
+            Object.defineProperty(Clipboard.prototype, "writeText", { configurable: true, writable: true, value: bridgeWriteText });
+            return;
+          } catch (_) {}
+        }
+      }
+      var shim = { writeText: bridgeWriteText, write: bridgeWrite };
+      try {
+        Object.defineProperty(nav, "clipboard", { configurable: true, get: function() { return shim; } });
+        return;
+      } catch (_) {}
+      if (typeof Navigator !== "undefined" && Navigator.prototype) {
+        Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: function() { return shim; } });
+      }
+    } catch (_) {}
+  })();`;
+
+  function injectClipboardBridgeIntoSrcdoc(rawHtml) {
+    if (typeof rawHtml !== "string" || !rawHtml) return rawHtml;
+    if (rawHtml.includes('id="mgy-iframe-clipboard-bridge"')) return rawHtml;
+
+    let nonceAttr = "";
+    const cspMatch = rawHtml.match(/<meta\b[^>]*http-equiv\s*=\s*(["']?)Content-Security-Policy\1[^>]*>/i);
+    if (cspMatch) {
+      const tag = cspMatch[0];
+      const contentMatch = tag.match(/\bcontent\s*=\s*(["'])([\s\S]*?)\1/i);
+      if (contentMatch) {
+        const policy = contentMatch[2];
+        const scriptSrcMatch = policy.match(/(?:^|;)\s*script-src\s+([^;]+)/i);
+        if (scriptSrcMatch) {
+          const dir = scriptSrcMatch[1];
+          if (/\b'none'/i.test(dir)) return rawHtml;
+          if (!/'unsafe-inline'/i.test(dir)) {
+            const nonceMatch = dir.match(/'nonce-([^']+)'/i);
+            if (!nonceMatch) return rawHtml;
+            nonceAttr = ` nonce="${nonceMatch[1]}"`;
+          }
+        } else if (/(?:^|;)\s*default-src\s+[^;]*'none'/i.test(policy)) {
+          return rawHtml;
+        }
+      }
+    }
+
+    const scriptTag = `<script id="mgy-iframe-clipboard-bridge"${nonceAttr}>${IFRAME_CLIPBOARD_BRIDGE_BODY}\x3c/script>`;
+    if (cspMatch && typeof cspMatch.index === "number") {
+      const insertPos = cspMatch.index + cspMatch[0].length;
+      return rawHtml.slice(0, insertPos) + scriptTag + rawHtml.slice(insertPos);
+    }
+    if (/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i.test(rawHtml)) {
+      return rawHtml.replace(/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i, (m) => m + scriptTag);
+    }
+    if (/<html\b[^>]*>/i.test(rawHtml)) {
+      return rawHtml.replace(/<html\b[^>]*>/i, (m) => m + scriptTag);
+    }
+    return scriptTag + rawHtml;
+  }
+
+  function execParentCopyFallback(text, restoreEl) {
+    try {
+      const host = document.body || document.documentElement;
+      if (!host) return false;
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.setAttribute("aria-hidden", "true");
+      ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+      host.appendChild(ta);
+      try { ta.focus({ preventScroll: true }); } catch (_) { try { ta.focus(); } catch (__) {} }
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (_) {}
+      let ok = false;
+      try { ok = !!document.execCommand("copy"); } catch (_) {}
+      ta.remove();
+      if (restoreEl && typeof restoreEl.focus === "function") {
+        try { restoreEl.focus({ preventScroll: true }); } catch (_) {}
+      }
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function findMountedSourceIframe(sourceWin) {
+    if (!sourceWin) return null;
+    const frames = document.querySelectorAll("iframe");
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].isConnected && frames[i].contentWindow === sourceWin) {
+        return frames[i];
+      }
+    }
+    return null;
+  }
+
+  function showCompactCopyToast() {
+    if (!document.body) return;
+    ensureStyles();
+    let stack = document.getElementById("mgy-toast-stack");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.id = "mgy-toast-stack";
+      stack.setAttribute("data-mgy-ai-ui", "1");
+      document.body.appendChild(stack);
+    }
+    stack.querySelectorAll('[data-mgy-copy-toast="1"]').forEach((el) => el.remove());
+    const item = document.createElement("div");
+    item.className = "mgy-notif-toast";
+    item.setAttribute("data-mgy-copy-toast", "1");
+    item.style.padding = "8px 12px";
+    item.innerHTML = `
+      <span style="display:inline-flex;align-items:center;color:var(--success, #7aae66);flex:0 0 auto;">${ICONS.checkCircle}</span>
+      <div style="font-weight:500;font-size:12.5px;">${esc(T.copiedToast)}</div>
+    `;
+    item.addEventListener("click", () => item.remove());
+    stack.appendChild(item);
+    setTimeout(() => { if (item.isConnected) item.remove(); }, 2000);
+  }
+
+  function installSandboxedIframeClipboardBridge() {
+    const prevSetAttribute = Element.prototype.setAttribute;
+    function ensureAllowClipboardWrite(iframe) {
+      if (!iframe || iframe.tagName !== "IFRAME") return;
+      const cur = iframe.getAttribute("allow") || "";
+      if (/\bclipboard-write\b/i.test(cur)) return;
+      const next = cur.trim() ? `${cur.trim().replace(/;\s*$/, "")}; clipboard-write` : "clipboard-write";
+      prevSetAttribute.call(iframe, "allow", next);
+    }
+
+    if (typeof HTMLIFrameElement !== "undefined" && HTMLIFrameElement.prototype) {
+      const desc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "srcdoc");
+      if (desc && typeof desc.set === "function" && desc.configurable) {
+        Object.defineProperty(HTMLIFrameElement.prototype, "srcdoc", {
+          configurable: true,
+          enumerable: desc.enumerable,
+          get: desc.get,
+          set: function(val) {
+            try {
+              ensureAllowClipboardWrite(this);
+              if (val != null) {
+                const str = typeof val === "string" ? val : String(val);
+                return desc.set.call(this, injectClipboardBridgeIntoSrcdoc(str));
+              }
+            } catch (_) {}
+            return desc.set.call(this, val);
+          }
+        });
+      }
+    }
+
+    Element.prototype.setAttribute = function(name, val) {
+      if (this && this.tagName === "IFRAME" && typeof name === "string") {
+        const lower = name.toLowerCase();
+        if (lower === "srcdoc") {
+          ensureAllowClipboardWrite(this);
+          val = injectClipboardBridgeIntoSrcdoc(String(val == null ? "" : val));
+        } else if (lower === "sandbox" && String(val || "").includes("allow-scripts")) {
+          ensureAllowClipboardWrite(this);
+        }
+      }
+      return prevSetAttribute.call(this, name, val);
+    };
+
+    const copyWriteTimestamps = [];
+    window.addEventListener("message", async (e) => {
+      if (!e || !e.data || typeof e.data !== "object" || e.data.type !== "mgy:clipboard-write") return;
+      const sourceFrame = findMountedSourceIframe(e.source);
+      if (!sourceFrame) return;
+      e.stopImmediatePropagation();
+
+      const text = typeof e.data.text === "string" ? e.data.text : "";
+      const reqId = e.data.id;
+      const reply = (ok, error) => {
+        try {
+          sourceFrame.contentWindow?.postMessage({
+            type: "mgy:clipboard-write:ack",
+            id: reqId,
+            ok: !!ok,
+            error: error || undefined
+          }, "*");
+        } catch (_) {}
+      };
+
+      if (!text || text.length > 1048576) {
+        reply(false, "Invalid clipboard payload");
+        return;
+      }
+
+      const now = Date.now();
+      while (copyWriteTimestamps.length > 0 && now - copyWriteTimestamps[0] > 2000) {
+        copyWriteTimestamps.shift();
+      }
+      if (copyWriteTimestamps.length >= 8) {
+        reply(false, "Rate limited");
+        return;
+      }
+      copyWriteTimestamps.push(now);
+
+      let copied = !!e.data.syncCopied;
+      if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } catch (_) {}
+      }
+      if (!copied) {
+        copied = execParentCopyFallback(text, sourceFrame);
+      }
+
+      reply(copied, copied ? undefined : "Clipboard write blocked");
+      if (copied) {
+        showCompactCopyToast();
+      }
+    }, true);
+  }
+
+  installSandboxedIframeClipboardBridge();
 
   // ---- Shared Utilities ----
 
@@ -672,7 +1063,7 @@
         transform: translateX(15px);
       }
 
-      /* Subtle native toast notifications */
+      /* Persistent native toast notifications */
       #mgy-toast-stack {
         position: fixed;
         bottom: 18px;
@@ -681,14 +1072,17 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
+        max-height: calc(100vh - 72px);
+        overflow-y: auto;
         pointer-events: none;
       }
       .mgy-notif-toast {
+        position: relative;
         pointer-events: auto;
         cursor: pointer;
-        min-width: 268px;
-        max-width: 360px;
-        padding: 10px 13px;
+        min-width: 276px;
+        max-width: 368px;
+        padding: 10px 30px 10px 13px;
         border-radius: 10px;
         background: var(--card, #191919);
         color: var(--foreground, #cccccc);
@@ -699,6 +1093,27 @@
         gap: 10px;
         font-size: 12.5px;
         transition: border-color 120ms ease, transform 120ms ease;
+      }
+      .mgy-notif-close {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        color: var(--muted-foreground, #7a7a7a);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+      .mgy-notif-close:hover {
+        background: var(--secondary, rgba(148,163,184,0.16));
+        color: var(--foreground, #ffffff);
       }
       .mgy-notif-toast:hover {
         border-color: var(--primary, #007acc);
@@ -1598,6 +2013,14 @@
 
     const cats = cm.breakdown && Array.isArray(cm.breakdown.categories) ? cm.breakdown.categories : [];
     const topSteps = cm.breakdown && Array.isArray(cm.breakdown.topConsumers) ? cm.breakdown.topConsumers.slice(0, 3) : [];
+    const subCount = Number(cm.subagentCount || 0);
+    const subTok = Number(cm.subagentTotalTokens || 0);
+    const hasSubSplit = subCount > 0 || subTok > 0;
+    const mainTok = Number(cm.mainSessionTotalTokens != null ? cm.mainSessionTotalTokens : Math.max(0, Number(cm.sessionTotalTokens || 0) - subTok));
+    const mainSteps = Number(cm.mainSessionSteps || 0);
+    const subSteps = Number(cm.subagentSteps || 0);
+    const mainCostStr = cm.mainSessionCostUsd > 0 ? ` · $${Number(cm.mainSessionCostUsd).toFixed(3)}` : "";
+    const subCostStr = cm.subagentCostUsd > 0 ? ` · $${Number(cm.subagentCostUsd).toFixed(3)}` : "";
 
     pop.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -1624,6 +2047,19 @@
         <div style="padding:5px 8px;border-radius:6px;border:1px solid var(--border,#242424);display:flex;justify-content:space-between;"><span style="color:var(--secondary-foreground,#9d9d9d);">${esc(T.sessTotal)}</span><b>${fmtTok(cm.sessionTotalTokens)}</b></div>
         <div style="padding:5px 8px;border-radius:6px;border:1px solid var(--border,#242424);display:flex;justify-content:space-between;"><span style="color:var(--secondary-foreground,#9d9d9d);">${esc(T.estCost)}</span><b>${esc(cost)}</b></div>
       </div>
+      ${hasSubSplit ? `
+        <div style="display:flex;flex-direction:column;gap:4px;padding:7px 9px;border-radius:7px;border:1px solid var(--border,#242424);background:var(--background,#101010);font-size:11.5px;font-variant-numeric:tabular-nums;">
+          <div style="font-size:11px;color:var(--muted-foreground,#6e6e6e);">${esc(T.sessSplitTitle)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="color:var(--secondary-foreground,#9d9d9d);">${esc(T.sessMainLabel(mainSteps))}</span>
+            <b>${fmtTok(mainTok)}<span style="font-weight:400;color:var(--muted-foreground,#6e6e6e);">${esc(mainCostStr)}</span></b>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="color:var(--secondary-foreground,#9d9d9d);">${esc(T.sessSubLabel(Math.max(1, subCount), subSteps))}</span>
+            <b>${fmtTok(subTok)}<span style="font-weight:400;color:var(--muted-foreground,#6e6e6e);">${esc(subCostStr)}</span></b>
+          </div>
+        </div>
+      ` : ""}
       ${cats.length ? `
         <div style="display:flex;flex-direction:column;gap:4px;">
           <div style="font-size:11px;color:var(--muted-foreground,#6e6e6e);">${esc(T.composition)}</div>
@@ -1844,7 +2280,9 @@
     if (!document.hidden) stopTitleBlink();
   });
 
-  function showInAppToast(kind, heading, body, cascadeId) {
+  const activeSysNotifs = new Map();
+
+  function showInAppToast(kind, heading, body, cascadeId, sysNotif) {
     ensureStyles();
     let stack = document.getElementById("mgy-toast-stack");
     if (!stack) {
@@ -1853,6 +2291,10 @@
       stack.setAttribute("data-mgy-ai-ui", "1");
       document.body.appendChild(stack);
     }
+    if (cascadeId) {
+      stack.querySelectorAll(`[data-notif-cid="${CSS.escape(cascadeId)}"]`).forEach((oldEl) => oldEl.remove());
+    }
+
     const iconSvg = kind === "action" ? ICONS.bell : (kind === "error" ? ICONS.alertCircle : ICONS.checkCircle);
     const iconColor = kind === "action"
       ? "var(--warning, #e8975f)"
@@ -1860,23 +2302,47 @@
 
     const item = document.createElement("div");
     item.className = "mgy-notif-toast";
+    if (cascadeId) item.setAttribute("data-notif-cid", cascadeId);
     item.innerHTML = `
-      <span style="display:inline-flex;margin-top:1px;color:${iconColor};flex:0 0 auto;">${iconSvg}</span>
+      <span style="display:inline-flex;margin-top:2px;color:${iconColor};flex:0 0 auto;">${iconSvg}</span>
       <div style="flex:1 1 auto;min-width:0;">
         <div style="font-weight:600;font-size:12.5px;">${esc(heading)}</div>
-        <div style="color:var(--secondary-foreground,#9d9d9d);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(body)}</div>
+        <div style="color:var(--secondary-foreground,#9d9d9d);font-size:12px;margin-top:2px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">${esc(body)}</div>
         ${cascadeId ? `<div style="font-size:11px;color:var(--link,#6a9fcb);margin-top:4px;">${esc(T.notifClickView)}</div>` : ""}
       </div>
+      <button data-notif-close type="button" class="mgy-notif-close" aria-label="Close" title="${esc(T.dismissTip)}">${ICONS.closeSm}</button>
     `;
-    item.addEventListener("click", () => {
+
+    const dismissBoth = () => {
       item.remove();
+      if (sysNotif) {
+        try { sysNotif.close(); } catch (_) {}
+      }
+      if (cascadeId && activeSysNotifs.get(cascadeId) === sysNotif) {
+        activeSysNotifs.delete(cascadeId);
+      }
+    };
+
+    const closeBtn = item.querySelector("[data-notif-close]");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        dismissBoth();
+      });
+    }
+
+    item.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("[data-notif-close]")) return;
+      dismissBoth();
       if (cascadeId && getActiveCascadeId() !== cascadeId) {
         history.pushState(null, "", `/c/${cascadeId}`);
         window.dispatchEvent(new PopStateEvent("popstate"));
       }
     });
+
     stack.appendChild(item);
-    setTimeout(() => { if (item.isConnected) item.remove(); }, 6500);
+    return item;
   }
 
   function dispatchConversationNotification(kind, title, cascadeId, forceEvenIfActive) {
@@ -1889,26 +2355,39 @@
     playAlertChime(kind);
     startTitleBlink(heading);
 
+    let sysNotif = null;
     if ("Notification" in window && Notification.permission === "granted") {
       try {
+        if (cascadeId && activeSysNotifs.has(cascadeId)) {
+          try { activeSysNotifs.get(cascadeId).close(); } catch (_) {}
+          activeSysNotifs.delete(cascadeId);
+        }
         const n = new Notification(heading, {
           body: title,
-          tag: "mgy-" + (cascadeId || "test") + "-" + kind
+          tag: "mgy-" + (cascadeId || "test"),
+          requireInteraction: true
         });
+        sysNotif = n;
+        if (cascadeId) activeSysNotifs.set(cascadeId, n);
         n.onclick = () => {
           window.focus();
-          if (cascadeId && getActiveCascadeId() !== cascadeId) {
-            history.pushState(null, "", `/c/${cascadeId}`);
-            window.dispatchEvent(new PopStateEvent("popstate"));
+          if (cascadeId) {
+            const stack = document.getElementById("mgy-toast-stack");
+            if (stack) {
+              stack.querySelectorAll(`[data-notif-cid="${CSS.escape(cascadeId)}"]`).forEach((el) => el.remove());
+            }
+            if (getActiveCascadeId() !== cascadeId) {
+              history.pushState(null, "", `/c/${cascadeId}`);
+              window.dispatchEvent(new PopStateEvent("popstate"));
+            }
+            activeSysNotifs.delete(cascadeId);
           }
           n.close();
         };
       } catch (_) {}
     }
 
-    if (!document.hidden || forceEvenIfActive || getActiveCascadeId() !== cascadeId) {
-      showInAppToast(kind, heading, title, cascadeId);
-    }
+    showInAppToast(kind, heading, title, cascadeId, sysNotif);
   }
 
   function buildNotificationControlsHtml() {
@@ -2018,6 +2497,221 @@
       ${buildNotificationControlsHtml()}
     `;
     bindNotificationControlEvents(sec, () => renderNativeNotifSection(sec));
+  }
+
+  // ---- Feature 6: Configurable File Inline Preview Limit & Direct Disk-Streamed Download ----
+
+  const fileLimitPrefs = {
+    maxPreviewMB: (() => {
+      try {
+        const v = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
+        return Number.isFinite(v) && v >= 5 ? v : 50;
+      } catch (_) { return 50; }
+    })(),
+    maxDownloadMB: (() => {
+      try {
+        const raw = localStorage.getItem("mgy_max_download_mb");
+        if (raw === null) return 0;
+        const v = Number(raw);
+        return Number.isFinite(v) && v >= 0 ? v : 0;
+      } catch (_) { return 0; }
+    })()
+  };
+
+  async function pullFileLimitsFromGateway() {
+    try {
+      const res = await fetch("/gateway/file-limits", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!d || typeof d !== "object") return;
+      if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
+        fileLimitPrefs.maxPreviewMB = d.maxPreviewMB;
+        try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
+      }
+      if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
+        fileLimitPrefs.maxDownloadMB = d.maxDownloadMB;
+        try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
+      }
+      const sec = document.getElementById("mgy-native-file-limits-section");
+      if (sec && sec.isConnected) renderNativeFileLimitsSection(sec);
+    } catch (_) {}
+  }
+
+  async function pushFileLimitsToGateway(patch) {
+    if (typeof patch.maxPreviewMB === "number") {
+      fileLimitPrefs.maxPreviewMB = patch.maxPreviewMB;
+      try { localStorage.setItem("mgy_max_preview_mb", String(patch.maxPreviewMB)); } catch (_) {}
+    }
+    if (typeof patch.maxDownloadMB === "number") {
+      fileLimitPrefs.maxDownloadMB = patch.maxDownloadMB;
+      try { localStorage.setItem("mgy_max_download_mb", String(patch.maxDownloadMB)); } catch (_) {}
+    }
+    try {
+      await fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch)
+      });
+    } catch (_) {}
+  }
+
+  window.__mgyPreviewLimitBytes = function(_isMedia) {
+    const mb = Number(fileLimitPrefs.maxPreviewMB) > 0 ? Number(fileLimitPrefs.maxPreviewMB) : 50;
+    return mb * 1024 * 1024;
+  };
+
+  window.__mgyPreviewBlockedMsg = function(sizeBytes, capBytes) {
+    const sizeMB = Math.max(1, Math.ceil((Number(sizeBytes) || 0) / 1048576));
+    const capMB = Math.max(1, Math.round((Number(capBytes) || 52428800) / 1048576));
+    return T.previewBlockedMsg(sizeMB, capMB);
+  };
+
+  function buildGatewayRawDownloadUrl(rawUri, convId) {
+    let clean = String(rawUri || "").trim();
+    if (!clean) return "";
+    try {
+      if (clean.startsWith("file://")) {
+        clean = decodeURIComponent(clean.slice(7));
+      } else if (/^[a-z0-9+.-]+:\/\//i.test(clean) && !clean.startsWith("http://") && !clean.startsWith("https://")) {
+        const u = new URL(clean);
+        clean = decodeURIComponent(u.pathname || "");
+      }
+    } catch (_) {}
+    clean = clean.split("#")[0].split("?")[0];
+    if (!clean) return "";
+    const params = new URLSearchParams();
+    params.set("uri", clean);
+    const cid = convId || getActiveCascadeId() || "";
+    if (cid) params.set("cascade_id", cid);
+    params.set("download", "1");
+    return `/api/v1/files/raw?${params.toString()}`;
+  }
+
+  window.__mgyTriggerDirectDownload = function(rawUri, convId, knownSizeBytes) {
+    const maxDlMB = Number(fileLimitPrefs.maxDownloadMB) || 0;
+    if (maxDlMB > 0 && Number(knownSizeBytes) > maxDlMB * 1048576) {
+      const sizeMB = Math.ceil(Number(knownSizeBytes) / 1048576);
+      showInAppToast("error", T.notifErrorTitle, T.downloadBlockedMsg(sizeMB, maxDlMB), "");
+      return true;
+    }
+    const dlUrl = buildGatewayRawDownloadUrl(rawUri, convId);
+    if (!dlUrl) return false;
+    const a = document.createElement("a");
+    a.href = dlUrl;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1000);
+    return true;
+  };
+
+  window.__mgyRenderDirectDownloadBtn = function(ReactObj, rawUri, convId, sizeBytes) {
+    if (!ReactObj || typeof ReactObj.createElement !== "function" || !rawUri) return null;
+    const sizeMB = sizeBytes > 0 ? Math.max(1, Math.ceil(Number(sizeBytes) / 1048576)) : 0;
+    return ReactObj.createElement(
+      "button",
+      {
+        type: "button",
+        onClick: (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          window.__mgyTriggerDirectDownload(rawUri, convId, sizeBytes);
+        },
+        style: {
+          marginTop: "14px",
+          height: "32px",
+          padding: "0 14px",
+          borderRadius: "8px",
+          border: "1px solid var(--border, #2a2a2a)",
+          background: "var(--primary, #007acc)",
+          color: "var(--primary-foreground, #ffffff)",
+          fontSize: "12.5px",
+          fontWeight: 500,
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "6px"
+        }
+      },
+      T.directDownloadBtn(sizeMB)
+    );
+  };
+
+  function renderNativeFileLimitsSection(sec) {
+    if (!sec || !sec.isConnected) return;
+    const prevOpts = [
+      { v: 20, label: "20 MB" },
+      { v: 50, label: "50 MB" },
+      { v: 100, label: "100 MB" },
+      { v: 200, label: "200 MB" },
+      { v: 500, label: "500 MB" }
+    ];
+    const dlOpts = [
+      { v: 200, label: "200 MB" },
+      { v: 500, label: "500 MB" },
+      { v: 1024, label: "1 GB" },
+      { v: 2048, label: "2 GB" },
+      { v: 0, label: T.fileUnlimited }
+    ];
+    const curPrev = prevOpts.some((o) => o.v === fileLimitPrefs.maxPreviewMB) ? fileLimitPrefs.maxPreviewMB : 50;
+    const curDl = dlOpts.some((o) => o.v === fileLimitPrefs.maxDownloadMB) ? fileLimitPrefs.maxDownloadMB : 0;
+
+    sec.innerHTML = `
+      <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" style="margin-bottom:12px;">
+        <div>
+          <label for="mgy-desktop-preview-limit" class="text-sm font-medium">${esc(T.filePreviewTitle)}</label>
+          <p class="text-sm text-muted-foreground">${esc(T.filePreviewDesc)}</p>
+        </div>
+        <select id="mgy-desktop-preview-limit" class="rounded-md border border-border bg-background p-2 text-sm text-foreground">
+          ${prevOpts.map((o) => `<option value="${o.v}"${o.v === curPrev ? " selected" : ""}>${esc(o.label)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+        <div>
+          <label for="mgy-desktop-download-limit" class="text-sm font-medium">${esc(T.fileDownloadTitle)}</label>
+          <p class="text-sm text-muted-foreground">${esc(T.fileDownloadDesc)}</p>
+        </div>
+        <select id="mgy-desktop-download-limit" class="rounded-md border border-border bg-background p-2 text-sm text-foreground">
+          ${dlOpts.map((o) => `<option value="${o.v}"${o.v === curDl ? " selected" : ""}>${esc(o.label)}</option>`).join("")}
+        </select>
+      </div>
+    `;
+
+    const prevSel = sec.querySelector("#mgy-desktop-preview-limit");
+    if (prevSel) {
+      prevSel.addEventListener("change", () => {
+        pushFileLimitsToGateway({ maxPreviewMB: Number(prevSel.value) });
+      });
+    }
+    const dlSel = sec.querySelector("#mgy-desktop-download-limit");
+    if (dlSel) {
+      dlSel.addEventListener("change", () => {
+        pushFileLimitsToGateway({ maxDownloadMB: Number(dlSel.value) });
+      });
+    }
+  }
+
+  function mountInNativeGeneralSettings() {
+    const orderSelect = document.getElementById("mgy-desktop-conversation-order");
+    if (!orderSelect) return;
+    const orderCard = orderSelect.closest("div.rounded-lg.border");
+    const parentCol = orderCard ? orderCard.parentElement : null;
+    if (!parentCol) return;
+
+    let sec = parentCol.querySelector("#mgy-native-file-limits-section");
+    if (!sec) {
+      sec = document.createElement("div");
+      sec.id = "mgy-native-file-limits-section";
+      sec.setAttribute("data-mgy-ai-ui", "1");
+      if (orderCard.nextSibling) {
+        parentCol.insertBefore(sec, orderCard.nextSibling);
+      } else {
+        parentCol.appendChild(sec);
+      }
+      renderNativeFileLimitsSection(sec);
+    }
   }
 
   // ---- Feature 3: Multi-Account Cockpit Quotas + Token History + Alerts Modal ----
@@ -2459,6 +3153,7 @@
       domSyncScheduled = false;
       mountSidebarButtons();
       mountInNativeNotificationsSettings();
+      mountInNativeGeneralSettings();
       if (location.pathname !== lastPath) {
         lastPath = location.pathname;
         fetchActiveSessionMeta(true);
@@ -2475,6 +3170,7 @@
     mountInNativeNotificationsSettings();
     lastPath = location.pathname;
     fetchActiveSessionMeta(true);
+    pullFileLimitsFromGateway();
     connectEventsSocket();
 
     window.addEventListener("mgy-ai-prefs-updated", () => {

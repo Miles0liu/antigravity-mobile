@@ -337,3 +337,243 @@ test("KaTeX strips \\label commands and ignores unformatted shell variables", ()
   assert.ok(mixed.includes("$HOME与$PATH"), `shell variables in mixed sentence must stay literal, got: ${mixed}`);
   assert.match(mixed, /<span class="math-inline katex-inline"><span class="katex">/);
 });
+
+test("PWA HTML artifact & <agent-embed> inject clipboard-write permission and non-HTTPS / sandboxed clipboard bridge", async () => {
+  const embedCard = media.renderMarkdown('<agent-embed src="/tmp/vnext2_blueprint.html"></agent-embed>');
+  assert.match(embedCard, /<iframe class="agent-embed-frame" sandbox="allow-scripts" allow="clipboard-write" src="about:blank"><\/iframe>/);
+
+  const sampleBlueprint = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body>
+  <button id="copyBtnTop">一键复制拍板结论</button>
+</body>
+</html>`;
+
+  const themed = media.window.buildAntigravityThemedHtml(sampleBlueprint, true, { mode: "standalone" });
+  const bridgeMatch = themed.match(/<script id="mgy-iframe-clipboard-bridge">([\s\S]*?)<\/script>/);
+  assert.ok(bridgeMatch, "buildAntigravityThemedHtml must inject mgy-iframe-clipboard-bridge script");
+
+  // 1. Simulate non-secure LAN HTTP iframe where navigator.clipboard is undefined
+  const posted = [];
+  let frameMsgListener = null;
+  const insecureWin = {
+    navigator: {},
+    parent: {
+      postMessage(msg) {
+        posted.push(msg);
+        if (frameMsgListener && msg?.type === "mgy:clipboard-write") {
+          frameMsgListener({
+            source: insecureWin.parent,
+            data: { type: "mgy:clipboard-write:ack", id: msg.id, ok: true },
+          });
+        }
+      },
+    },
+    addEventListener(type, fn) {
+      if (type === "message") frameMsgListener = fn;
+    },
+  };
+  const insecureDoc = {
+    body: { appendChild() {} },
+    activeElement: null,
+    createElement() {
+      return {
+        value: "",
+        style: {},
+        setAttribute() {},
+        focus() {},
+        select() {},
+        setSelectionRange() {},
+        remove() {},
+      };
+    },
+    execCommand(cmd) {
+      return cmd === "copy";
+    },
+  };
+  const insecureCtx = {
+    window: insecureWin,
+    navigator: insecureWin.navigator,
+    document: insecureDoc,
+    Promise,
+    Object,
+    Array,
+    String,
+    Error,
+    Date,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(bridgeMatch[1], insecureCtx);
+  assert.equal(typeof insecureWin.navigator.clipboard?.writeText, "function", "clipboard.writeText shim must exist when navigator.clipboard was undefined");
+
+  // Replicate Vnext2 Blueprint copyBallot(): synchronous DOM update right after navigator.clipboard.writeText(txt)
+  let buttonLabel = "一键复制拍板结论";
+  const writePromise = insecureWin.navigator.clipboard.writeText("# REC vNext 2.0 方案拍板结论");
+  buttonLabel = "已复制结论！直接粘贴发回对话即可";
+  await writePromise;
+  assert.equal(buttonLabel, "已复制结论！直接粘贴发回对话即可");
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, "mgy:clipboard-write");
+  assert.equal(posted[0].text, "# REC vNext 2.0 方案拍板结论");
+  assert.equal(posted[0].syncCopied, true);
+
+  // 2. Simulate secure-context opaque-origin sandboxed iframe where native writeText rejects with NotAllowedError
+  const sandboxPosted = [];
+  let sandboxListener = null;
+  const sandboxWin = {
+    navigator: {
+      clipboard: {
+        writeText() {
+          return Promise.reject(new Error("NotAllowedError: Clipboard API blocked by permissions policy"));
+        },
+      },
+    },
+    parent: {
+      postMessage(msg) {
+        sandboxPosted.push(msg);
+        if (sandboxListener && msg?.type === "mgy:clipboard-write") {
+          sandboxListener({
+            source: sandboxWin.parent,
+            data: { type: "mgy:clipboard-write:ack", id: msg.id, ok: true },
+          });
+        }
+      },
+    },
+    addEventListener(type, fn) {
+      if (type === "message") sandboxListener = fn;
+    },
+  };
+  vm.runInNewContext(bridgeMatch[1], {
+    window: sandboxWin,
+    navigator: sandboxWin.navigator,
+    document: { ...insecureDoc, execCommand: () => false },
+    Promise,
+    Object,
+    Array,
+    String,
+    Error,
+    Date,
+    setTimeout,
+    clearTimeout,
+  });
+  await sandboxWin.navigator.clipboard.writeText("sandbox fallback payload");
+  assert.equal(sandboxPosted.length, 1);
+  assert.equal(sandboxPosted[0].text, "sandbox fallback payload");
+  assert.equal(sandboxPosted[0].syncCopied, false);
+});
+
+test("Desktop Web power tools safely hooks iframe srcdoc & allow=clipboard-write without literal </script", () => {
+  const desktopSource = fs.readFileSync(
+    path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"),
+    "utf8"
+  );
+  assert.ok(
+    !desktopSource.toLowerCase().includes("</script"),
+    "desktop_power_tools.js is embedded inline inside <script> in HandleDesktopIndex and must never contain literal </script"
+  );
+
+  let storedSrcdoc = "";
+  const attrs = new Map();
+  class FakeElement {
+    constructor(tagName) {
+      this.tagName = tagName;
+    }
+    getAttribute(k) {
+      return attrs.get(k.toLowerCase()) ?? null;
+    }
+    setAttribute(k, v) {
+      attrs.set(k.toLowerCase(), String(v));
+    }
+  }
+  class FakeIframe extends FakeElement {
+    constructor() {
+      super("IFRAME");
+    }
+  }
+  Object.defineProperty(FakeIframe.prototype, "srcdoc", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return storedSrcdoc;
+    },
+    set(v) {
+      storedSrcdoc = String(v);
+    },
+  });
+
+  const winListeners = [];
+  const ctx = {
+    window: {
+      __MGY_DESKTOP_LANG__: "zh",
+      isSecureContext: false,
+      location: { pathname: "/", href: "http://192.168.1.10:8080/" },
+      addEventListener(type, fn) {
+        winListeners.push({ type, fn });
+      },
+      matchMedia: () => ({ matches: true }),
+    },
+    document: {
+      readyState: "loading",
+      hidden: false,
+      addEventListener() {},
+      querySelectorAll: () => [],
+      getElementById: () => null,
+    },
+    localStorage: { getItem: () => null, setItem() {} },
+    Element: FakeElement,
+    HTMLIFrameElement: FakeIframe,
+    MutationObserver: class { observe() {} disconnect() {} },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }),
+    URL,
+    URLSearchParams,
+    Promise,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Math,
+    Date,
+    Map,
+    Set,
+    Error,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+  };
+  ctx.window.Element = FakeElement;
+  ctx.window.HTMLIFrameElement = FakeIframe;
+  ctx.globalThis = ctx.window;
+
+  vm.runInNewContext(desktopSource, ctx, { filename: "internal/proxy/desktop_power_tools.js" });
+
+  // 1. UCb interactive HTML artifact (unsafe-inline CSP) -> gets allow="clipboard-write" and bridge right after CSP meta
+  const frame = new FakeIframe();
+  frame.srcdoc = `<!DOCTYPE html><html class="dark"><head><meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; frame-src 'none'"><title>Vnext2 Blueprint</title></head><body><button onclick="copyBallot()">一键复制拍板结论</button></body></html>`;
+  assert.equal(frame.getAttribute("allow"), "clipboard-write");
+  assert.ok(storedSrcdoc.includes('<script id="mgy-iframe-clipboard-bridge">'));
+  assert.ok(
+    storedSrcdoc.indexOf('http-equiv="Content-Security-Policy"') <
+      storedSrcdoc.indexOf('id="mgy-iframe-clipboard-bridge"'),
+    "bridge script must appear after CSP meta tag"
+  );
+
+  // 2. Nonce-protected CSP -> preserves nonce attribute on injected script
+  storedSrcdoc = "";
+  frame.srcdoc = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-abc123XYZ'"></head><body></body></html>`;
+  assert.ok(storedSrcdoc.includes('<script id="mgy-iframe-clipboard-bridge" nonce="abc123XYZ">'));
+
+  // 3. Scriptless sandbox (default-src 'none' without script-src) -> skipped cleanly without CSP violation
+  storedSrcdoc = "";
+  const strictHtml = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>static</body></html>`;
+  frame.srcdoc = strictHtml;
+  assert.equal(storedSrcdoc, strictHtml);
+});

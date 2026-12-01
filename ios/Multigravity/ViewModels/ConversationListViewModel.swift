@@ -144,6 +144,8 @@ public final class ConversationListViewModel {
     public var pinnedFolderIDs: Set<String> = []
     /// 用户自定义调整过的工作区文件夹顺序（按网关隔离持久化）。
     public var customFolderOrder: [String] = []
+    /// 标记现有文件夹顺序是否已完成首次锚定（锚定后原有顺序锁定，后续新文件夹自动排在最顶部）。
+    public var folderOrderAnchored: Bool = false
     /// 会话较多的工作区文件夹中，用户已点击「展开其余会话」的文件夹 ID 集合。
     public var expandedOverflowFolderIDs: Set<String> = []
     public var selectedWorkspaceFilter: WorkspaceFilter? = nil {
@@ -596,6 +598,10 @@ public final class ConversationListViewModel {
         "antigravity.workspace_folder_order." + profileStorageSuffix
     }
 
+    private var folderOrderAnchoredStorageKey: String {
+        "antigravity.workspace_folder_anchored." + profileStorageSuffix
+    }
+
     private var manualOrder: [String: [String]] {
         UserDefaults.standard.dictionary(forKey: manualOrderStorageKey) as? [String: [String]] ?? [:]
     }
@@ -605,6 +611,7 @@ public final class ConversationListViewModel {
         collapsedFolderIDs = Set(defaults.stringArray(forKey: collapsedFoldersStorageKey) ?? [])
         pinnedFolderIDs = Set(defaults.stringArray(forKey: pinnedFoldersStorageKey) ?? [])
         customFolderOrder = defaults.stringArray(forKey: customFolderOrderStorageKey) ?? []
+        folderOrderAnchored = defaults.bool(forKey: folderOrderAnchoredStorageKey)
         lastRemoteOrderUpdatedAtMs = 0
         searchCollapsedFolderIDs.removeAll()
         expandedOverflowFolderIDs.removeAll()
@@ -623,6 +630,7 @@ public final class ConversationListViewModel {
 
     private func saveCustomFolderOrder(syncRemote: Bool = true) {
         UserDefaults.standard.set(customFolderOrder, forKey: customFolderOrderStorageKey)
+        UserDefaults.standard.set(folderOrderAnchored, forKey: folderOrderAnchoredStorageKey)
         if syncRemote {
             schedulePushConversationOrderPrefsToGateway()
         }
@@ -641,6 +649,7 @@ public final class ConversationListViewModel {
         let modeStr = settings.conversationListOrder == .creationTime ? "creation" : "activity"
         let pinned = Array(pinnedFolderIDs).sorted()
         let folders = customFolderOrder
+        let anchored = folderOrderAnchored
         var convoRanks = manualOrder
         convoRanks.removeValue(forKey: "__flat__")
         let startEpoch = GatewayRuntimeState.shared.epoch
@@ -649,6 +658,7 @@ public final class ConversationListViewModel {
             guard !Task.isCancelled, let self, GatewayRuntimeState.shared.epoch == startEpoch else { return }
             let patch = APIClient.ConversationOrderSyncPatch(
                 orderMode: modeStr,
+                folderOrderAnchored: anchored,
                 pinnedFolderIds: pinned,
                 customFolderOrder: folders,
                 customConversationOrder: convoRanks,
@@ -699,8 +709,10 @@ public final class ConversationListViewModel {
             anyChanged = true
         }
         let remoteFolders = remote.customFolderOrder ?? []
-        if customFolderOrder != remoteFolders {
+        let remoteAnchored = remote.folderOrderAnchored ?? false
+        if customFolderOrder != remoteFolders || folderOrderAnchored != remoteAnchored {
             customFolderOrder = remoteFolders
+            folderOrderAnchored = remoteAnchored
             saveCustomFolderOrder(syncRemote: false)
             anyChanged = true
         }
@@ -1071,8 +1083,66 @@ public final class ConversationListViewModel {
     }
 
     public func resetCustomFolderOrder() {
-        customFolderOrder.removeAll()
+        var earliestByFolder: [String: Date] = [:]
+        var titleByFolder: [String: String] = [:]
+        for item in conversations where !item.isSubagent && !item.isSideQuestion && !item.isArchived {
+            let fid = item.manualFolderID
+            guard fid != ConversationItem.manualChatFolderID && !item.isPureChat else { continue }
+            let created = item.serverCreatedAt
+            if let prev = earliestByFolder[fid] {
+                if created < prev { earliestByFolder[fid] = created }
+            } else {
+                earliestByFolder[fid] = created
+                titleByFolder[fid] = item.workspaceName
+            }
+        }
+        customFolderOrder = earliestByFolder.keys.sorted { a, b in
+            let ta = earliestByFolder[a] ?? .distantPast
+            let tb = earliestByFolder[b] ?? .distantPast
+            if ta != tb { return ta > tb }
+            let cmp = (titleByFolder[a] ?? "").localizedCaseInsensitiveCompare(titleByFolder[b] ?? "")
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return a < b
+        }
+        folderOrderAnchored = true
         saveCustomFolderOrder()
+    }
+
+    private func anchorAndRegisterVisibleFolders(from items: [ConversationItem]) {
+        guard !items.isEmpty else { return }
+        var earliestByFolder: [String: Date] = [:]
+        var seenOrder: [String] = []
+        for item in items where !item.isSubagent && !item.isSideQuestion && !item.isArchived {
+            let fid = item.manualFolderID
+            guard fid != ConversationItem.manualChatFolderID && !item.isPureChat else { continue }
+            let created = item.serverCreatedAt
+            if let prev = earliestByFolder[fid] {
+                if created < prev { earliestByFolder[fid] = created }
+            } else {
+                earliestByFolder[fid] = created
+                seenOrder.append(fid)
+            }
+        }
+        guard !seenOrder.isEmpty else { return }
+
+        if !folderOrderAnchored {
+            let savedSet = Set(customFolderOrder)
+            let remaining = seenOrder
+                .filter { !savedSet.contains($0) }
+                .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
+            customFolderOrder = customFolderOrder + remaining
+            folderOrderAnchored = true
+            saveCustomFolderOrder()
+        } else {
+            let savedSet = Set(customFolderOrder)
+            let brandNew = seenOrder
+                .filter { !savedSet.contains($0) }
+                .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
+            if !brandNew.isEmpty {
+                customFolderOrder = brandNew + customFolderOrder
+                saveCustomFolderOrder()
+            }
+        }
     }
 
     public func reorderableFolderPeerCount(for folderID: String, in sections: [WorkspaceSection]) -> Int {
@@ -1161,7 +1231,7 @@ public final class ConversationListViewModel {
             var isScheduledTask: Bool
             var firstGroupIndex: Int
             var latestActivityAt: Date
-            var latestCreatedAt: Date
+            var earliestCreatedAt: Date
             var hasNeedsAction: Bool
             var groups: [BranchGroup]
         }
@@ -1195,8 +1265,8 @@ public final class ConversationListViewModel {
                 if activity > existing.latestActivityAt {
                     existing.latestActivityAt = activity
                 }
-                if created > existing.latestCreatedAt {
-                    existing.latestCreatedAt = created
+                if created < existing.earliestCreatedAt {
+                    existing.earliestCreatedAt = created
                 }
                 if groupNeedsAction {
                     existing.hasNeedsAction = true
@@ -1215,7 +1285,7 @@ public final class ConversationListViewModel {
                     isScheduledTask: !isChat && root.isScheduledTask,
                     firstGroupIndex: idx,
                     latestActivityAt: activity,
-                    latestCreatedAt: created,
+                    earliestCreatedAt: created,
                     hasNeedsAction: groupNeedsAction,
                     groups: [group]
                 )
@@ -1241,8 +1311,8 @@ public final class ConversationListViewModel {
                 if aBottomChat != bBottomChat {
                     return !aBottomChat
                 }
-                let aTime = byCreation ? a.latestCreatedAt : a.latestActivityAt
-                let bTime = byCreation ? b.latestCreatedAt : b.latestActivityAt
+                let aTime = byCreation ? a.earliestCreatedAt : a.latestActivityAt
+                let bTime = byCreation ? b.earliestCreatedAt : b.latestActivityAt
                 if aTime != bTime {
                     return aTime > bTime
                 }
@@ -1625,6 +1695,7 @@ public final class ConversationListViewModel {
                 enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
                 fetchedAt: fetchStartedAt
             )
+            anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
             let sorted = sortItems(drafts + nonDraftEnriched)
             let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll)
             updateConversationsWithAnimation(all)
@@ -1673,6 +1744,7 @@ public final class ConversationListViewModel {
                         enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
                         fetchedAt: retryStartedAt
                     )
+                    anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
                     let pinnedIds = cacheManager.getPinnedConversationIDs()
                     let all = (drafts + nonDraftEnriched).map { $0.withPinned(pinnedIds.contains($0.id)) }
                     let buffered = applyReorderBuffer(sorted: sortItems(all), forceReorder: !isBackgroundPoll)

@@ -3,13 +3,15 @@ import Foundation
 import Observation
 
 public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendable {
-    case builtin = "builtin"
-    case gemini = "gemini"
     case openai = "openai"
+    case gemini = "gemini"
     case anthropic = "anthropic"
+    case builtin = "builtin"
 
     public static func from(_ raw: String?) -> AIAssistEngineMode {
         switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "builtin":
+            return .builtin
         case "gemini", "google":
             return .gemini
         case "openai", "openai-compatible", "compatible":
@@ -17,14 +19,14 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
         case "anthropic", "claude":
             return .anthropic
         default:
-            return .builtin
+            return .openai
         }
     }
 
     public var displayTitle: String {
         switch self {
         case .builtin:
-            return String(localized: "Antigravity 内置（默认）")
+            return String(localized: "Antigravity 内置")
         case .gemini:
             return String(localized: "Gemini 官方 API")
         case .openai:
@@ -470,20 +472,26 @@ public final class AIAssistManager {
     }
 
     public var engineSummaryLabel: String {
+        if usingCustomEngine {
+            return modelName
+        }
         if prefs.resolvedEngineMode == .builtin {
             return String(localized: "Antigravity 内置")
         }
-        return modelName
+        return String(localized: "未配置 API")
     }
 
     public var nextPromptEngineSummaryLabel: String {
         if prefs.nextPromptFollowsTranslation {
             return String(localized: "跟随翻译通道")
         }
+        if nextPromptUsingCustomEngine {
+            return nextPromptModelName
+        }
         if prefs.resolvedNextPromptEngineMode == .builtin {
             return String(localized: "Antigravity 内置")
         }
-        return nextPromptModelName
+        return String(localized: "未配置 API")
     }
 
     /// Minimal compatibility fallback when paired with an older gateway that does not yet dispatch `providers`.
@@ -1394,12 +1402,12 @@ public final class AIAssistManager {
                 body["testTarget"] = "next_prompt"
             }
         } else {
-            next.engineMode = mode == .builtin ? nil : mode.rawValue
-            next.customBaseUrl = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            next.customModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.engineMode = mode.rawValue
+            next.customBaseUrl = mode == .builtin ? "" : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.customModel = mode == .builtin ? "" : model.trimmingCharacters(in: .whitespacesAndNewlines)
             body["engineMode"] = mode.rawValue
-            body["customBaseUrl"] = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            body["customModel"] = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["customBaseUrl"] = next.customBaseUrl ?? ""
+            body["customModel"] = next.customModel ?? ""
             if let key = newApiKey {
                 body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
             }

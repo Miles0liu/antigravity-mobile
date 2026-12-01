@@ -690,6 +690,26 @@
                 <option value="created">创建时间</option>
               </select>
             </div>
+            <div class="ios-cell between">
+              <span class="cell-label">在线预览大小上限</span>
+              <select id="settings-max-preview-mb" aria-label="在线预览大小上限" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
+                <option value="20">20 MB</option>
+                <option value="50" selected>50 MB</option>
+                <option value="100">100 MB</option>
+                <option value="200">200 MB</option>
+                <option value="500">500 MB</option>
+              </select>
+            </div>
+            <div class="ios-cell between">
+              <span class="cell-label">单文件最大下载上限</span>
+              <select id="settings-max-download-mb" aria-label="单文件最大下载上限" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
+                <option value="200">200 MB</option>
+                <option value="500">500 MB</option>
+                <option value="1024">1 GB</option>
+                <option value="2048">2 GB</option>
+                <option value="0" selected>不限制</option>
+              </select>
+            </div>
             <button id="btn-open-compact-settings" class="ios-cell-button between settings-nav-row" type="button">
               <span class="cell-label">界面显示</span>
               <span class="settings-nav-trailing">
@@ -935,12 +955,12 @@
               <button id="btn-open-ai-assist-engine" class="ios-cell-button between settings-nav-row" type="button">
                 <span class="cell-label">推理引擎与 API 来源</span>
                 <span class="settings-nav-trailing">
-                  <span id="settings-ai-model-name" class="cell-value" data-i18n-skip="1">Antigravity 内置</span>
+                  <span id="settings-ai-model-name" class="cell-value" data-i18n-skip="1">未配置 API</span>
                   <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                 </span>
               </button>
             </div>
-            <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。</div>
+            <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能翻译；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
           </div>
           <div id="settings-sub-ai-assist-engine" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">服务商协议</div>
@@ -951,11 +971,11 @@
               </div>
               <div class="ios-cell between">
                 <span class="cell-label">当前生效模型</span>
-                <span id="settings-ai-engine-active-model" class="cell-value" data-i18n-skip="1">Gemini 3.8 Flash</span>
+                <span id="settings-ai-engine-active-model" class="cell-value" data-i18n-skip="1">未配置 API</span>
               </div>
             </div>
             <div id="ai-engine-switch-builtin-wrap" class="ai-engine-action-wrap hidden">
-              <button type="button" id="btn-ai-engine-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换回内置通道</button>
+              <button type="button" id="btn-ai-engine-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换为 Antigravity 内置通道</button>
             </div>
             <div id="settings-ai-engine-draft-note" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。</div>
 
@@ -1322,6 +1342,10 @@
               <div class="audit-breakdown-row"><span>缓存命中 (Cache Read)</span><strong id="audit-session-cache">0</strong></div>
               <div class="audit-breakdown-row"><span>模型输出 (Output)</span><strong id="audit-session-output">0</strong></div>
               <div class="audit-breakdown-row"><span>深度思考 (Thinking)</span><strong id="audit-session-thinking">0</strong></div>
+              <div id="audit-subagent-split" class="hidden" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--ios-separator,rgba(128,128,128,0.22));">
+                <div class="audit-breakdown-row"><span id="audit-main-split-label" data-i18n-skip="1">主对话</span><strong id="audit-main-split-val">0</strong></div>
+                <div class="audit-breakdown-row"><span id="audit-sub-split-label" data-i18n-skip="1">子智能体</span><strong id="audit-sub-split-val">0</strong></div>
+              </div>
             </div>
           </div>
           <details id="audit-breakdown-details" class="audit-breakdown-details hidden">
@@ -1596,13 +1620,13 @@
   <script defer src="/js/nav.js?v=61"></script>
   <script defer src="/js/wechat_archive.js?v=1"></script>
   <script defer src="/js/chat.js?v=53"></script>
-  <script defer src="/js/actions.js?v=45"></script>
+  <script defer src="/js/actions.js?v=46"></script>
   <script defer src="/js/vendor/katex/katex.min.js?v=1"></script>
   <script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>
-  <script defer src="/js/media.js?v=43"></script>
+  <script defer src="/js/media.js?v=44"></script>
   <script defer src="/js/cockpit.js?v=44"></script>
   <script defer src="/js/scan.js?v=2"></script>
-  <script defer src="/js/msgmenu.js?v=7"></script>
+  <script defer src="/js/msgmenu.js?v=8"></script>
   <script defer src="/js/slash.js?v=6"></script>
   <script defer src="/js/workflows.js?v=3"></script>
   <script defer src="/js/changes.js?v=3"></script>

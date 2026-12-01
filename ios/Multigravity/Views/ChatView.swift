@@ -1889,6 +1889,35 @@ struct ContextAuditSheetView: View {
                             Spacer()
                             auditCell(String(localized: "Thinking"), AccountQuotaSheet.formatTokensCompact(meter.sessionThinkingTokens ?? 0))
                         }
+                        if (meter.subagentCount ?? 0) > 0 || (meter.subagentTotalTokens ?? 0) > 0 {
+                            let subCnt = max(1, meter.subagentCount ?? 1)
+                            let subTok = meter.subagentTotalTokens ?? 0
+                            let mainTok = meter.mainSessionTotalTokens ?? max(0, (meter.sessionTotalTokens ?? 0) - subTok)
+                            let mainSteps = meter.mainSessionSteps ?? 0
+                            let subSteps = meter.subagentSteps ?? 0
+                            VStack(spacing: 4) {
+                                Divider()
+                                    .padding(.vertical, 2)
+                                HStack {
+                                    Text(mainSteps > 0 ? String(localized: "主对话（\(mainSteps) 步）") : String(localized: "主对话"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Text(AccountQuotaSheet.formatTokensCompact(mainTok))
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .monospacedDigit()
+                                }
+                                HStack {
+                                    Text(subSteps > 0 ? String(localized: "子智能体 ×\(subCnt)（\(subSteps) 步）") : String(localized: "子智能体 ×\(subCnt)"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Text(AccountQuotaSheet.formatTokensCompact(subTok))
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(14)

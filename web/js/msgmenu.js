@@ -48,6 +48,8 @@ async function copyTextToClipboard(text) {
   ta.remove();
   return ok;
 }
+window.copyTextToClipboard = copyTextToClipboard;
+window.showToast = showToast;
 
 // ---------------------------------------------------------------------------
 // 导出 Markdown（language_server ConvertTrajectoryToMarkdown，经网关透传）

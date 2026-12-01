@@ -120,10 +120,13 @@ type Proxy struct {
 	longClient   *http.Client // 60s timeout, for large data transfers
 	streamClient *http.Client // 0 timeout, for long-lived ConnectRPC streaming subscriptions
 
-	mu          sync.RWMutex
-	activeProxy *httputil.ReverseProxy
-	activePort  int
-	activeToken string
+	mu                 sync.RWMutex
+	activeProxy        *httputil.ReverseProxy
+	activePort         int
+	activeToken        string
+	lastConnectedPID   int
+	lastConnectedPort  int
+	lastConnectedToken string
 	notifier        NotificationSink
 	gatewayID       string
 	gatewayName     string
@@ -785,11 +788,17 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	prevPort, prevToken := p.activePort, p.activeToken
+	sameProcessInstance := p.lastConnectedPort == port &&
+		p.lastConnectedToken == token &&
+		(info.PID == 0 || p.lastConnectedPID == 0 || p.lastConnectedPID == info.PID)
 	upstreamSwitched := prevPort != 0 && (prevPort != port || prevToken != token)
 
 	p.activeProxy = rp
 	p.activePort = port
 	p.activeToken = token
+	p.lastConnectedPID = info.PID
+	p.lastConnectedPort = port
+	p.lastConnectedToken = token
 	p.userStatusMu.Lock()
 	p.cachedUserEmail = ""
 	p.cachedUserName = ""
@@ -798,7 +807,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	p.userStatusMu.Unlock()
 	p.invalidateAllTrajectories()
 	p.invalidateProjectsCache()
-	if upstreamSwitched {
+	if upstreamSwitched || !sameProcessInstance {
 		liveModels.invalidate()
 		if p.mediumClient != nil {
 			go p.ensureLiveModels(context.Background())
@@ -813,20 +822,27 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	// 升级自检：读取这个实例的二进制方法清单，判断哪些功能可用（后台执行，不阻塞切换）
-	go p.refreshCompatibility(info)
+	if !sameProcessInstance {
+		go p.refreshCompatibility(info)
+	}
 
-	// Reset historical sync state and asynchronously sync historical trajectories
-	ResetHistoricalSyncState()
-	if port > 0 && p.shortClient != nil {
+	// Only reset eager historical trajectory sync state & desktop bundle cache when connecting
+	// to a genuinely new language_server instance. Reconnecting to the exact same PID+Port+CSRFToken
+	// after a transient timeout must NOT re-blast 200 LoadTrajectory RPCs into an overloaded server.
+	if !sameProcessInstance {
+		ResetHistoricalSyncState()
+	}
+	if port > 0 && p.shortClient != nil && (!sameProcessInstance || !HasSyncedHistoricalTrajectories(port)) {
 		go func(prt int, tok string) {
 			_ = p.SyncHistoricalTrajectories(prt, tok)
 		}(port, token)
 	}
 
-	// Clear and warm up desktop static cache in background
-	ClearDesktopStaticCache()
-	if port > 0 && p.mediumClient != nil {
-		go p.WarmupDesktopStatic(port, token)
+	if !sameProcessInstance {
+		ClearDesktopStaticCache()
+		if port > 0 && p.mediumClient != nil {
+			go p.WarmupDesktopStatic(port, token)
+		}
 	}
 }
 
@@ -1113,6 +1129,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/conversation-order":
 		p.HandleConversationOrder(w, r)
 		return
+	case r.URL.Path == "/gateway/file-limits":
+		p.HandleFileLimits(w, r)
+		return
 	// Phase 4 native feature routes (BrowserViewer, Remoting/SSH, Marketplace, Plugin/MCP OAuth, Desktop Update, Code Search, Artifact Snapshots, Worktree PR, Star)
 	case strings.HasPrefix(r.URL.Path, "/gateway/browser/"):
 		p.HandleBrowserViewer(w, r)
@@ -1380,14 +1399,18 @@ func (p *Proxy) handleRescan(w http.ResponseWriter, r *http.Request) {
 		status = "connected"
 		p.mu.RLock()
 		curPort := p.activePort
+		sameInst := p.lastConnectedPort == info.Port &&
+			p.lastConnectedToken == info.CSRFToken &&
+			(info.PID == 0 || p.lastConnectedPID == 0 || p.lastConnectedPID == info.PID)
 		p.mu.RUnlock()
 		if curPort == 0 {
 			p.updateUpstream(*info)
+		} else if !sameInst {
+			ResetHistoricalSyncState()
+			go func(prt int, tok string) {
+				_ = p.SyncHistoricalTrajectories(prt, tok)
+			}(info.Port, info.CSRFToken)
 		}
-		ResetHistoricalSyncState()
-		go func(prt int, tok string) {
-			_ = p.SyncHistoricalTrajectories(prt, tok)
-		}(info.Port, info.CSRFToken)
 	} else {
 		upstreamReason = p.upstreamFailureReason()
 	}

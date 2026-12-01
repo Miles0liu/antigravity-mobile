@@ -1319,8 +1319,16 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 	if fi.IsDir() || !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	if fi.Size() > maxReadSizeBytes {
-		return nil, fmt.Errorf("file size exceeds 10MB limit")
+	textPreviewMax := maxReadSizeBytes
+	if prefs := GetActiveFileTransferPrefs(); prefs.MaxPreviewMB > 0 {
+		customBytes := int64(prefs.MaxPreviewMB) * 1024 * 1024
+		if customBytes > 50*1024*1024 {
+			customBytes = 50 * 1024 * 1024
+		}
+		textPreviewMax = int(customBytes)
+	}
+	if fi.Size() > int64(textPreviewMax) {
+		return nil, fmt.Errorf("file size (%d MB) exceeds %dMB preview limit", (fi.Size()+1048575)/(1024*1024), textPreviewMax/(1024*1024))
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -1328,7 +1336,7 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		return nil, fmt.Errorf("binary file %s cannot be viewed as text", filepath.Base(filePath))
 	}
 
-	contentBytes, err := io.ReadAll(io.LimitReader(f, maxReadSizeBytes+1))
+	contentBytes, err := io.ReadAll(io.LimitReader(f, int64(textPreviewMax)+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file")
 	}
@@ -1508,6 +1516,42 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 
 	fileName := filepath.Base(filePath)
 	ext := strings.ToLower(filepath.Ext(filePath))
+	w.Header().Set("X-File-Size", strconv.FormatInt(fi.Size(), 10))
+	forceDownload := q.Get("download") == "1"
+
+	if r.Method != http.MethodHead && parseImagePreviewMode(q.Get("preview")) == imagePreviewNone {
+		limits := GetActiveFileTransferPrefs()
+		if !forceDownload && q.Get("inline_guard") == "1" && limits.MaxPreviewMB > 0 {
+			maxPrevBytes := int64(limits.MaxPreviewMB) * 1024 * 1024
+			if fi.Size() > maxPrevBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"error":        "preview_limit_exceeded",
+					"sizeBytes":    fi.Size(),
+					"maxPreviewMB": limits.MaxPreviewMB,
+					"message":      fmt.Sprintf("文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。", (fi.Size()+1048575)/(1024*1024), limits.MaxPreviewMB),
+				})
+				return
+			}
+		}
+		if limits.MaxDownloadMB > 0 {
+			maxDlBytes := int64(limits.MaxDownloadMB) * 1024 * 1024
+			if fi.Size() > maxDlBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"error":         "download_limit_exceeded",
+					"sizeBytes":     fi.Size(),
+					"maxDownloadMB": limits.MaxDownloadMB,
+					"message":       fmt.Sprintf("文件大小 (%d MB) 超过当前设置的最大下载上限 (%d MB)，可在设置中调高或设为不限制。", (fi.Size()+1048575)/(1024*1024), limits.MaxDownloadMB),
+				})
+				return
+			}
+		}
+	}
 
 	// Dual-tier mobile preview transcode: ?preview=thumb (bubble ~40-90KB) or ?preview=1 (viewer ~150-450KB).
 	// Unset preview or non-image/small/animated/unsupported files fall through untouched to raw streaming.
@@ -1628,9 +1672,13 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	encodedName := url.PathEscape(fileName)
 	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
 	disposition := "inline"
-	switch ext {
-	case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
+	if forceDownload {
 		disposition = "attachment"
+	} else {
+		switch ext {
+		case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
+			disposition = "attachment"
+		}
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
 

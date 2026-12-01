@@ -577,8 +577,12 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		disabledReason = "stepPlanTranslateEnabled=false"
 	case "focus":
 		logCategory = "focus"
-		featureEnabled = prefs.FocusTranslateEnabled
+		featureEnabled = prefs.FocusTranslateEnabled || prefs.StepDetailTranslateEnabled
 		disabledReason = "focusTranslateEnabled=false"
+	case "tool_title":
+		logCategory = "step_detail"
+		featureEnabled = prefs.StepDetailTranslateEnabled || prefs.FocusTranslateEnabled
+		disabledReason = "stepDetailTranslateEnabled=false"
 	case "prose", "artifact", "title", "subagent", "task":
 		featureEnabled = anyTranslateOn
 		disabledReason = "allTranslateToggles=false"

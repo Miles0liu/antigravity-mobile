@@ -348,7 +348,10 @@ struct AIAssistSettingsView: View {
         if !manager.isAvailable && manager.prefs.resolvedEngineMode == .builtin {
             return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 继续使用全部智能辅助能力。")
         }
-        return String(localized: "默认使用 Antigravity 内置通道，按需在二级页配置自有 API Key。")
+        if !manager.isAvailable {
+            return String(localized: "请点进上方配置自有 API Key 后开启翻译；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。")
+        }
+        return String(localized: "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。")
     }
 }
 
@@ -361,7 +364,7 @@ struct AIAssistEngineSettingsView: View {
     @State private var settings = AppSettings.shared
 
     @State private var followTranslationChannel: Bool = false
-    @State private var selectedEngineMode: AIAssistEngineMode = .builtin
+    @State private var selectedEngineMode: AIAssistEngineMode = .openai
     @State private var draftApiKey: String = ""
     @State private var draftBaseURL: String = ""
     @State private var draftModel: String = ""
@@ -920,13 +923,13 @@ struct AIAssistEngineSettingsView: View {
         if !manager.isAvailable {
             return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。")
         }
-        return String(localized: "默认通过本机 Antigravity 原生接口无状态执行，微量共享当前账号 Gemini 额度；也可切换为自有 API Key 独立计费。")
+        return String(localized: "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。")
     }
 
     private func syncDraftFieldsFromManager() {
         if isNextPromptTarget {
             followTranslationChannel = manager.prefs.nextPromptFollowsTranslation
-            selectedEngineMode = followTranslationChannel ? .builtin : manager.prefs.resolvedNextPromptEngineMode
+            selectedEngineMode = followTranslationChannel ? .openai : manager.prefs.resolvedNextPromptEngineMode
             let spec = manager.providerSpec(for: selectedEngineMode)
             draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? ""
             draftModel = manager.prefs.nextPromptCustomModel ?? ""

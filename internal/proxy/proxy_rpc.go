@@ -665,6 +665,10 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			subagentIDs[id] = true
 			if pid := extractSummaryParentID(s); pid != "" {
 				subagentParents[id] = pid
+				registerSubagentLink(pid, id)
+			}
+			if st, _ := s["status"].(string); st != "" {
+				noteSubagentRunStatus(id, st)
 			}
 			if rid := extractSummaryRootID(s); rid != "" {
 				subagentRoots[id] = rid

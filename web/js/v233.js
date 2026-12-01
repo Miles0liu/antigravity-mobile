@@ -1254,7 +1254,54 @@
     });
   }
 
-  // --- 6. 200 MB Audio/Video/.amr & PDF/Code Preview Modal ---
+  // --- 6. Configurable File Preview Limit & Direct Streaming Download Modal ---
+  function getMaxPreviewBytesWeb() {
+    try {
+      const mb = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
+      return (Number.isFinite(mb) && mb >= 5 ? mb : 50) * 1024 * 1024;
+    } catch (_) {
+      return 50 * 1024 * 1024;
+    }
+  }
+
+  function appendDownloadQuery(rawUrl) {
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      u.searchParams.set("download", "1");
+      return u.pathname + u.search;
+    } catch (_) {
+      return rawUrl + (rawUrl.includes("?") ? "&download=1" : "?download=1");
+    }
+  }
+
+  function renderPreviewBlockedCardHtml(sizeBytes, maxPreviewBytes, downloadUrl) {
+    const sizeMB = Math.max(1, Math.ceil((Number(sizeBytes) || 0) / 1048576));
+    const capMB = Math.max(1, Math.round((Number(maxPreviewBytes) || 52428800) / 1048576));
+    const msg = `文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请直接下载查看。`;
+    return `
+      <div style="padding:24px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;">
+        <div style="font-size:13.5px;color:var(--ios-secondary-label,#8e8e93);line-height:1.5;">${escapeHtmlLocal(msg)}</div>
+        <a href="${escapeHtmlLocal(downloadUrl)}" download style="display:inline-flex;align-items:center;justify-content:center;padding:9px 18px;border-radius:10px;background:var(--ios-blue,#007aff);color:#fff;font-size:14px;font-weight:600;text-decoration:none;">直接下载原文件 (${sizeMB} MB)</a>
+      </div>
+    `;
+  }
+
+  function renderInlineMediaHtml(ext, rawUrl) {
+    if (AUDIO_EXTS.has(ext)) {
+      const amrHint = ext === "amr"
+        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放。</div>`
+        : "";
+      return `<audio class="v233-audio-player" controls autoplay src="${escapeHtmlLocal(rawUrl)}"></audio>${amrHint}`;
+    }
+    if (VIDEO_EXTS.has(ext)) {
+      return `<video controls playsinline style="width:100%;max-height:58dvh;border-radius:10px;background:#000;" src="${escapeHtmlLocal(rawUrl)}"></video>`;
+    }
+    if (ext === "pdf") {
+      return `<iframe loading="lazy" title="PDF Preview" src="${escapeHtmlLocal(rawUrl)}" style="width:100%;height:62dvh;border:none;border-radius:10px;background:#fff;"></iframe>`;
+    }
+    return "";
+  }
+
   function openMediaPreviewModal(uri, title) {
     const dlg = document.getElementById("dialog-media-preview");
     const bodyEl = document.getElementById("media-dialog-body");
@@ -1263,25 +1310,33 @@
     if (!dlg || !bodyEl) return false;
 
     const ext = fileExt(uri || title);
-    const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/gateway/files/raw?uri=${encodeURIComponent(uri)}`;
-
-    if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || "文件预览");
-    if (extLink) extLink.href = rawUrl;
-
-    if (AUDIO_EXTS.has(ext)) {
-      const amrHint = ext === "amr"
-        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放；网关已完整支持 200 MB 音频上传与识别。</div>`
-        : "";
-      bodyEl.innerHTML = `<audio class="v233-audio-player" controls autoplay src="${escapeHtmlLocal(rawUrl)}"></audio>${amrHint}`;
-    } else if (VIDEO_EXTS.has(ext)) {
-      bodyEl.innerHTML = `<video controls playsinline style="width:100%;max-height:58dvh;border-radius:10px;background:#000;" src="${escapeHtmlLocal(rawUrl)}"></video>`;
-    } else if (ext === "pdf") {
-      bodyEl.innerHTML = `<iframe loading="lazy" title="PDF Preview" src="${escapeHtmlLocal(rawUrl)}" style="width:100%;height:62dvh;border:none;border-radius:10px;background:#fff;"></iframe>`;
-    } else {
+    if (!AUDIO_EXTS.has(ext) && !VIDEO_EXTS.has(ext) && ext !== "pdf") {
       return false;
     }
+    const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
+    const downloadUrl = appendDownloadQuery(rawUrl);
 
+    if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || "文件预览");
+    if (extLink) extLink.href = downloadUrl;
+
+    bodyEl.innerHTML = `<div style="padding:28px;text-align:center;color:var(--ios-secondary-label);font-size:13px;">正在检查文件大小…</div>`;
     if (typeof dlg.showModal === "function") dlg.showModal();
+
+    const maxPreviewBytes = getMaxPreviewBytesWeb();
+    fetch(rawUrl, { method: "HEAD", credentials: "same-origin" })
+      .then((res) => {
+        if (!dlg.open) return;
+        const sizeHeader = Number(res.headers.get("X-File-Size") || res.headers.get("Content-Length") || "0");
+        if (sizeHeader > maxPreviewBytes) {
+          bodyEl.innerHTML = renderPreviewBlockedCardHtml(sizeHeader, maxPreviewBytes, downloadUrl);
+          return;
+        }
+        bodyEl.innerHTML = renderInlineMediaHtml(ext, rawUrl);
+      })
+      .catch(() => {
+        if (!dlg.open) return;
+        bodyEl.innerHTML = renderInlineMediaHtml(ext, rawUrl);
+      });
     return true;
   }
 

@@ -545,6 +545,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
     const iframe = document.createElement("iframe");
     iframe.className = "html-artifact-preview-frame";
     iframe.setAttribute("sandbox", "allow-scripts");
+    iframe.setAttribute("allow", "clipboard-write");
     iframe.title = filename || "HTML Preview";
     const isDark = typeof window.isWebDarkTheme === "function" ? window.isWebDarkTheme() : false;
     iframe.srcdoc = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
@@ -700,7 +701,20 @@ async function openMarkdownViewer(uri, title) {
     if (!hasCache && errorEl) {
       errorEl.classList.remove("hidden");
       const errText = document.getElementById("md-viewer-error-text");
-      if (errText) errText.textContent = `加载失败: ${err.message}`;
+      const rawErrMsg = String(err && err.message ? err.message : err || "");
+      const exceededPreview = /exceeds .*preview limit|exceeds .*limit/i.test(rawErrMsg);
+      if (errText) {
+        if (exceededPreview && currentViewerUri) {
+          const dlParams = new URLSearchParams();
+          dlParams.set("uri", currentViewerUri);
+          if (activeCascadeId) dlParams.set("cascade_id", activeCascadeId);
+          dlParams.set("download", "1");
+          const dlHref = `/api/v1/files/raw?${dlParams.toString()}`;
+          errText.innerHTML = `${escapeHtml("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。")}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">直接下载原文件</a></div>`;
+        } else {
+          errText.textContent = `加载失败: ${rawErrMsg}`;
+        }
+      }
     }
   }
 }
@@ -866,11 +880,15 @@ function initMarkdownViewer() {
       e.preventDefault();
       e.stopPropagation();
       const cmd = copyCmdBtn.getAttribute("data-cmd") || "";
-      if (cmd && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(cmd).then(() => {
+      if (cmd) {
+        const doCopy = typeof window.copyTextToClipboard === "function"
+          ? window.copyTextToClipboard(cmd)
+          : (navigator.clipboard?.writeText ? navigator.clipboard.writeText(cmd).then(() => true, () => false) : Promise.resolve(false));
+        Promise.resolve(doCopy).then((ok) => {
+          if (!ok) return;
           copyCmdBtn.classList.add("copied");
           setTimeout(() => copyCmdBtn.classList.remove("copied"), 1500);
-        }).catch(() => {});
+        });
       }
       return;
     }

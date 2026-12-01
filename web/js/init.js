@@ -434,6 +434,60 @@ function initApp() {
     });
   }
 
+  // File Preview & Streaming Download Size Limits (synced with /gateway/file-limits)
+  const maxPreviewSelect = document.getElementById("settings-max-preview-mb");
+  const maxDownloadSelect = document.getElementById("settings-max-download-mb");
+  const syncFileLimitsSelects = (prevMB, dlMB) => {
+    if (typeof prevMB === "number" && prevMB >= 5) {
+      try { localStorage.setItem("mgy_max_preview_mb", String(prevMB)); } catch (_) {}
+      if (maxPreviewSelect && Array.from(maxPreviewSelect.options).some((o) => Number(o.value) === prevMB)) {
+        maxPreviewSelect.value = String(prevMB);
+      }
+    }
+    if (typeof dlMB === "number" && dlMB >= 0) {
+      try { localStorage.setItem("mgy_max_download_mb", String(dlMB)); } catch (_) {}
+      if (maxDownloadSelect && Array.from(maxDownloadSelect.options).some((o) => Number(o.value) === dlMB)) {
+        maxDownloadSelect.value = String(dlMB);
+      }
+    }
+  };
+  try {
+    const savedPrev = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
+    const savedDlRaw = localStorage.getItem("mgy_max_download_mb");
+    const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
+    syncFileLimitsSelects(savedPrev, savedDl);
+  } catch (_) {}
+  fetch("/gateway/file-limits", { credentials: "same-origin" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
+    })
+    .catch(() => {});
+  if (maxPreviewSelect) {
+    maxPreviewSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 50;
+      syncFileLimitsSelects(v, undefined);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxPreviewMB: v }),
+      }).catch(() => {});
+    });
+  }
+  if (maxDownloadSelect) {
+    maxDownloadSelect.addEventListener("change", (e) => {
+      const v = Number(e.target.value) || 0;
+      syncFileLimitsSelects(undefined, v);
+      fetch("/gateway/file-limits", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxDownloadMB: v }),
+      }).catch(() => {});
+    });
+  }
+
   // Interface Display Preferences (independent positive toggles + one-time migration from legacy compact mode)
   try {
     if (localStorage.getItem("mgy_display_options_migrated_v1") !== "1") {
@@ -807,13 +861,13 @@ function initApp() {
       stepDetailTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
-      engineMode: "builtin",
+      engineMode: "openai",
       customBaseUrl: "",
       customModel: "",
     },
-    modelName: "Gemini 3.8 Flash",
+    modelName: "",
     resolvedLangName: "",
-    available: true,
+    available: false,
     rehydrateHookInstalled: false,
     hasCustomApiKey: false,
     maskedApiKey: "",
@@ -826,7 +880,7 @@ function initApp() {
     isFetchingModels: false,
     fetchModelsController: null,
     engineDraft: {
-      mode: "builtin",
+      mode: "openai",
       baseUrl: "",
       model: "",
       apiKey: "",
@@ -1337,7 +1391,7 @@ function initApp() {
   function localizeAIAssistProviderNameWeb(spec) {
     const id = String(spec?.id || "").trim().toLowerCase();
     if (id === "builtin") {
-      return p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）");
+      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵");
     }
     if (id === "gemini") {
       return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API");
@@ -1357,15 +1411,15 @@ function initApp() {
     }
     return [
       {
-        id: "builtin",
-        name: p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）"),
-        defaultBaseUrl: "",
-        defaultModel: "",
-        keyPlaceholder: "",
-        recommendedModels: [],
+        id: "openai",
+        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API"),
+        defaultBaseUrl: "https://api.openai.com/v1",
+        defaultModel: "gpt-6-luna",
+        keyPlaceholder: "sk-...",
+        recommendedModels: ["gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"],
         endpointPresets: [],
-        supportsModelFetch: false,
-        requiresApiKey: false,
+        supportsModelFetch: true,
+        requiresApiKey: true,
       },
       {
         id: "gemini",
@@ -1374,17 +1428,6 @@ function initApp() {
         defaultModel: "gemini-flash-lite-latest",
         keyPlaceholder: "AIza...",
         recommendedModels: ["gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"],
-        endpointPresets: [],
-        supportsModelFetch: true,
-        requiresApiKey: true,
-      },
-      {
-        id: "openai",
-        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API"),
-        defaultBaseUrl: "https://api.openai.com/v1",
-        defaultModel: "gpt-6-luna",
-        keyPlaceholder: "sk-...",
-        recommendedModels: ["gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"],
         endpointPresets: [],
         supportsModelFetch: true,
         requiresApiKey: true,
@@ -1400,11 +1443,22 @@ function initApp() {
         supportsModelFetch: true,
         requiresApiKey: true,
       },
+      {
+        id: "builtin",
+        name: p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵"),
+        defaultBaseUrl: "",
+        defaultModel: "",
+        keyPlaceholder: "",
+        recommendedModels: [],
+        endpointPresets: [],
+        supportsModelFetch: false,
+        requiresApiKey: false,
+      },
     ];
   }
 
   function originSlotKeyWeb(mode, baseUrl) {
-    const m = String(mode || "").trim().toLowerCase() || "builtin";
+    const m = String(mode || "").trim().toLowerCase() || "openai";
     if (m === "builtin") return "";
     const providers = getAIAssistProvidersWeb();
     const spec = providers.find((item) => item.id === m);
@@ -1439,7 +1493,7 @@ function initApp() {
       return slots[slot].trim();
     }
     if (Object.keys(slots).length === 0 && aiAssistState.hasCustomApiKey) {
-      const activeMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      const activeMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
       const activeSlot = originSlotKeyWeb(activeMode, aiAssistState.prefs.customBaseUrl);
       if (slot && slot === activeSlot) {
         return aiAssistState.maskedApiKey || "••••••••";
@@ -1454,7 +1508,10 @@ function initApp() {
       if (m) return m;
       return aiAssistState.modelName || p4AI("自有 API", "自訂 API", "Custom API", "カスタム API");
     }
-    return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵");
+    if (String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin") {
+      return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵");
+    }
+    return p4AI("未配置 API", "未設定 API", "API Not Configured", "API 未設定");
   }
 
   function applyAIAssistStatusResponse(data) {
@@ -1474,7 +1531,7 @@ function initApp() {
       aiAssistState.providers = data.providers;
     }
     if (!aiAssistState.engineDraft.dirty) {
-      aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
       aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
       aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
     }
@@ -1647,18 +1704,26 @@ function initApp() {
           `独自の API エンジン（${activeName}）を使用中です。Antigravity のクォータを消費せずローカルゲートウェイ経由で実行されます。`
         );
       } else if (!aiAssistState.available) {
-        engFooter.textContent = p4(
-          "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。",
-          "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。",
-          "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key.",
-          "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
-        );
+        const isBuiltinExplicit = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin";
+        engFooter.textContent = isBuiltinExplicit
+          ? p4(
+            "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。",
+            "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。",
+            "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key.",
+            "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
+          )
+          : p4(
+            "请先点进上方配置自有 API Key 后开启智能翻译（除非手动选择 Antigravity 内置通道，否则不会使用内置接口）。",
+            "請先點進上方設定自訂 API Key 後開啟智慧翻譯（除非手動選擇 Antigravity 內建通道，否則不會使用內建 API）。",
+            "Tap above to configure your own API key first. Antigravity Built-in is never used unless explicitly selected.",
+            "先に上から独自の API キーを設定してください（手動で Antigravity 内蔵を選択しない限り内蔵 API は使用されません）。"
+          );
       } else {
         engFooter.textContent = p4(
-          "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。",
-          "預設透過本機 Antigravity 原生 API 無狀態執行；如需獨立額度或自訂模型，可點進上方設定自訂 API Key。",
-          "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key.",
-          "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
+          "当前已手动选择 Antigravity 内置通道；如需独立额度或自定义模型，可点进上方切换自有 API Key。",
+          "目前已手動選擇 Antigravity 內建通道；如需獨立額度或自訂模型，可點進上方切換自訂 API Key。",
+          "Using explicitly selected Antigravity Built-in channel. Tap above to switch to a custom Gemini / OpenAI / Anthropic API key.",
+          "手動選択された Antigravity 内蔵チャネルを使用中です。上から独自の API キーに切り替えられます。"
         );
       }
     }
@@ -1848,16 +1913,17 @@ function initApp() {
     }
 
     const activeModelEl = document.getElementById("settings-ai-engine-active-model");
-    if (activeModelEl) activeModelEl.textContent = aiAssistState.modelName || "Gemini 3.8 Flash";
+    if (activeModelEl) activeModelEl.textContent = getEngineSummaryLabelWeb();
 
     const switchWrap = document.getElementById("ai-engine-switch-builtin-wrap");
     const switchBtn = document.getElementById("btn-ai-engine-switch-builtin");
+    const savedIsBuiltin = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin";
     if (switchWrap) {
-      switchWrap.classList.toggle("hidden", !(draft.mode === "builtin" && aiAssistState.usingCustomEngine));
+      switchWrap.classList.toggle("hidden", !(draft.mode === "builtin" && !savedIsBuiltin));
     }
     if (switchBtn) {
       switchBtn.disabled = draft.busy;
-      switchBtn.textContent = p4AI("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す");
+      switchBtn.textContent = p4AI("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する");
     }
 
     const draftNoteEl = document.getElementById("settings-ai-engine-draft-note");
@@ -2055,7 +2121,7 @@ function initApp() {
     if (res.ok) {
       draft.apiKey = "";
       draft.dirty = false;
-      draft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      draft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
       draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
       draft.model = aiAssistState.prefs.customModel || "";
       const keyInput = document.getElementById("settings-ai-api-key");
@@ -2112,7 +2178,7 @@ function initApp() {
       aiAssistState.engineDraft.feedbackOk = null;
       aiAssistState.engineDraft.feedbackMsg = "";
       aiAssistState.engineDraft.feedbackLatencyMs = 0;
-      aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
       aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
       aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
       aiAssistState.remoteModelsError = "";
@@ -2280,7 +2346,7 @@ function initApp() {
 
   // --- AI Assist Custom Inference Channel Subpage Event Wiring (draft-only provider switch) ---
   document.getElementById("settings-ai-engine-mode")?.addEventListener("change", (e) => {
-    const newMode = String(e.target.value || "builtin").trim().toLowerCase() || "builtin";
+    const newMode = String(e.target.value || "openai").trim().toLowerCase() || "openai";
     const draft = aiAssistState.engineDraft;
     if (newMode === draft.mode) return;
     draft.dirty = true;
@@ -2290,7 +2356,7 @@ function initApp() {
     invalidateRemoteModelsWeb();
     aiAssistState.remoteModels = [];
     aiAssistState.remoteModelsSlotKey = "";
-    const savedMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+    const savedMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
     if (newMode === savedMode) {
       draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
       draft.model = aiAssistState.prefs.customModel || "";
