@@ -2854,5 +2854,6 @@
   "嵌入式组件请求向当前会话发送以下消息：": "Este widget incorporado deseja enviar a seguinte mensagem para a conversa atual:",
   "允许发送": "Permitir envio",
   "用时 %s": "levou %s",
-  "复制时间": "Copiar horário"
+  "复制时间": "Copiar horário",
+  "运行": "Em execução"
 }

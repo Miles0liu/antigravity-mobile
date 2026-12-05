@@ -3369,7 +3369,7 @@ public struct ConversationListView: View {
                                 Circle()
                                     .fill(isSelected ? Color.white : Color.blue)
                                     .frame(width: 5.5, height: 5.5)
-                            } else if filter == .error && count > 0 {
+                            } else if filter == .draft && counts.otherError > 0 {
                                 Circle()
                                     .fill(isSelected ? Color.white : Color.red)
                                     .frame(width: 5.5, height: 5.5)

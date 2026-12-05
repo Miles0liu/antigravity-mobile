@@ -1104,3 +1104,83 @@ func TestHandleRPC_CrossDeviceTokenBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleRPC_ClientIntentXMgyHeadersAllowedWhileInternalBlocked(t *testing.T) {
+	key := bytes.Repeat([]byte{0x42}, 32)
+	devID := "dev-hdr-test"
+	devTok := "tok-hdr-test"
+
+	var gotHeaders http.Header
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devID {
+				return key, true
+			}
+			return nil, false
+		},
+		ValidateToken: func(tok string) (string, bool) {
+			if tok == devTok {
+				return devID, true
+			}
+			return "", false
+		},
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotHeaders = r.Header.Clone()
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}),
+	}
+
+	plainReq, err := json.Marshal(InnerHTTPRequest{
+		Method: http.MethodPost,
+		Path:   "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		Headers: map[string]string{
+			"Authorization":          "Bearer " + devTok,
+			"X-Mgy-Queue-Aware":      "1",
+			"X-Mgy-Async-Media-Send": "1",
+			"X-Mgy-Draft-Scope":      "conv:cid-123",
+			"X-Mgy-Lang":             "zh-Hans",
+			"X-Mgy-Hub-Token":        "spoofed-hub-secret",
+			"X-Mgy-Hub-Forwarded":    "1",
+			"X-Mgy-E2EE-Device":      "spoofed-dev",
+			"X-Mgy-Custom-Internal":  "spoofed",
+			"X-Forwarded-For":        "127.0.0.1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal inner req: %v", err)
+	}
+	encReq, err := Encrypt(key, plainReq, FrameAAD(devID, "c2s"))
+	if err != nil {
+		t.Fatalf("encrypt inner req: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(encReq))
+	req.Header.Set(HeaderDeviceID, devID)
+	rr := httptest.NewRecorder()
+	h.HandleRPC(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body=%s)", rr.Code, rr.Body.String())
+	}
+	for k, want := range map[string]string{
+		"X-Mgy-Queue-Aware":      "1",
+		"X-Mgy-Async-Media-Send": "1",
+		"X-Mgy-Draft-Scope":      "conv:cid-123",
+		"X-Mgy-Lang":             "zh-Hans",
+	} {
+		if got := gotHeaders.Get(k); got != want {
+			t.Fatalf("expected allowed client header %s=%q, got %q", k, want, got)
+		}
+	}
+	for _, blocked := range []string{
+		"X-Mgy-Hub-Token",
+		"X-Mgy-Hub-Forwarded",
+		"X-Mgy-E2EE-Device",
+		"X-Mgy-Custom-Internal",
+		"X-Forwarded-For",
+	} {
+		if got := gotHeaders.Get(blocked); got != "" {
+			t.Fatalf("expected restricted header %s to be stripped, got %q", blocked, got)
+		}
+	}
+}

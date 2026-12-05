@@ -85,26 +85,24 @@ public final class ConversationListViewModel {
         case all
         case running
         case needsAction
-        case error
         case completed
+        case draft
 
         public var title: String {
             switch self {
             case .all:
                 return String(localized: "全部")
             case .running:
-                return String(localized: "运行中")
+                return String(localized: "运行")
             case .needsAction:
                 return String(localized: "待处理")
-            case .error:
-                return String(localized: "异常")
             case .completed:
-                return String(localized: "已完成")
+                return String(localized: "完成")
+            case .draft:
+                return String(localized: "其他")
             }
         }
 
-        /// Strictly mutually exclusive primary triage buckets:
-        /// running + needsAction (action + unread) + error + completed === all.
         public func matches(_ item: ConversationItem, hasLocalDraft: Bool) -> Bool {
             switch self {
             case .all:
@@ -113,10 +111,16 @@ public final class ConversationListViewModel {
                 return !item.status.needsAction && item.isWorking
             case .needsAction:
                 return item.status.needsAction || (!item.isWorking && !item.status.isError && item.isUnread)
-            case .error:
-                return !item.status.needsAction && !item.isWorking && item.status.isError
             case .completed:
-                return !item.status.needsAction && !item.isWorking && !item.status.isError && !item.isUnread
+                return !item.isDraft
+                    && !hasLocalDraft
+                    && !item.status.needsAction
+                    && !item.isWorking
+                    && !item.status.isError
+                    && !item.isUnread
+                    && !item.attentionDismissed
+            case .draft:
+                return item.status.isError || item.isDraft || hasLocalDraft || item.attentionDismissed
             }
         }
     }
@@ -1935,16 +1939,17 @@ public final class ConversationListViewModel {
         public var all: Int = 0
         public var running: Int = 0
         public var needsAction: Int = 0
-        public var error: Int = 0
         public var completed: Int = 0
+        public var draft: Int = 0
+        public var otherError: Int = 0
 
         public func count(for filter: StatusQuickFilter) -> Int {
             switch filter {
             case .all: return all
             case .running: return running
             case .needsAction: return needsAction
-            case .error: return error
             case .completed: return completed
+            case .draft: return draft
             }
         }
     }
@@ -1954,15 +1959,25 @@ public final class ConversationListViewModel {
         var counts = StatusFilterCounts()
         counts.all = base.count
         for item in base {
+            let hasLocalDraft: Bool
+            if let activeDraftIDs {
+                hasLocalDraft = item.isDraft || activeDraftIDs.contains(item.id)
+            } else {
+                hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
+            }
             if item.status.needsAction {
                 counts.needsAction += 1
             } else if item.isWorking {
                 counts.running += 1
-            } else if item.status.isError {
-                counts.error += 1
-            } else if item.isUnread {
+            } else if !item.status.isError && item.isUnread {
                 counts.needsAction += 1
-            } else {
+            }
+            if item.status.isError {
+                counts.otherError += 1
+            }
+            if item.status.isError || item.isDraft || hasLocalDraft || item.attentionDismissed {
+                counts.draft += 1
+            } else if !item.status.needsAction && !item.isWorking && !item.isUnread {
                 counts.completed += 1
             }
         }

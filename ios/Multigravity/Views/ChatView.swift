@@ -359,6 +359,7 @@ public struct ChatView: View {
                     )
                 } else {
                     inputBar
+                        .excludeFromContentSwipeBack()
                         .layoutPriority(1)
                         .zIndex(20)
                 }
@@ -820,7 +821,14 @@ public struct ChatView: View {
         content
             .background(
                 SwipeBackEnabler(
-                    isDisabled: isInputExpanded || modelPickerState.isPresented || permissionPickerState.isPresented || workflowPickerState.isPresented || commitPickerState.isPresented,
+                    isDisabled: isInputExpanded
+                        || isOverviewHubExpanded
+                        || (showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover)
+                        || dictationManager.isDictating
+                        || modelPickerState.isPresented
+                        || permissionPickerState.isPresented
+                        || workflowPickerState.isPresented
+                        || commitPickerState.isPresented,
                     isSplitDetail: isSplitDetail,
                     onPushTransitionComplete: {
                         handlePushTransitionComplete()

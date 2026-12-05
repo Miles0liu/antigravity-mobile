@@ -143,7 +143,7 @@
     sbFilterAll: "All",
     sbFilterRunning: "Running",
     sbFilterWaiting: "Action",
-    sbFilterDrafts: "Errors",
+    sbFilterDrafts: "Other",
     sbFilterDone: "Done",
     sbBadgeRunning: "Running",
     sbBadgeWaiting: "Action",
@@ -160,7 +160,7 @@
     sbBackAll: "All",
     sbEmptyRunning: "No running conversations right now.",
     sbEmptyWaiting: "No pending or unread conversations.",
-    sbEmptyDrafts: "No error conversations.",
+    sbEmptyDrafts: "No errors, drafts, or ignored conversations.",
     sbEmptyDone: "No completed conversations found.",
     sbStandaloneWs: "Standalone",
     sbUntitled: "Untitled Conversation",
@@ -265,7 +265,7 @@
     sbFilterAll: "Tất cả",
     sbFilterRunning: "Đang chạy",
     sbFilterWaiting: "Chờ xử lý",
-    sbFilterDrafts: "Lỗi",
+    sbFilterDrafts: "Khác",
     sbFilterDone: "Hoàn tất",
     sbBadgeRunning: "Đang chạy",
     sbBadgeWaiting: "Chờ xử lý",
@@ -282,7 +282,7 @@
     sbBackAll: "Tất cả",
     sbEmptyRunning: "Hiện không có cuộc trò chuyện nào đang chạy.",
     sbEmptyWaiting: "Không có cuộc trò chuyện nào đang chờ xử lý hoặc chưa đọc.",
-    sbEmptyDrafts: "Không có cuộc trò chuyện lỗi nào.",
+    sbEmptyDrafts: "Không có cuộc trò chuyện lỗi, nháp hoặc đã bỏ qua.",
     sbEmptyDone: "Không tìm thấy cuộc trò chuyện đã hoàn tất.",
     sbStandaloneWs: "Độc lập",
     sbUntitled: "Cuộc trò chuyện chưa đặt tên",
@@ -385,9 +385,9 @@
     relayDownloadBlockedMsg: (sizeMB) => `파일(${sizeMB} MB)이 릴레이 64 MB 제한을 초과합니다. 직접 LAN으로 전환하여 미리보기하거나 다운로드하세요.`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `직접 다운로드 (${sizeMB} MB)` : "직접 다운로드",
     sbFilterAll: "전체",
-    sbFilterRunning: "실행 중",
+    sbFilterRunning: "실행",
     sbFilterWaiting: "대기 중",
-    sbFilterDrafts: "오류",
+    sbFilterDrafts: "기타",
     sbFilterDone: "완료",
     sbBadgeRunning: "실행 중",
     sbBadgeWaiting: "대기 중",
@@ -404,7 +404,7 @@
     sbBackAll: "전체",
     sbEmptyRunning: "현재 실행 중인 대화가 없습니다.",
     sbEmptyWaiting: "대기 중이거나 읽지 않은 대화가 없습니다.",
-    sbEmptyDrafts: "오류가 있는 대화가 없습니다.",
+    sbEmptyDrafts: "오류, 임시저장 또는 무시된 대화가 없습니다.",
     sbEmptyDone: "완료된 대화가 없습니다.",
     sbStandaloneWs: "독립 대화",
     sbUntitled: "제목 없는 대화",
@@ -509,7 +509,7 @@
     sbFilterAll: "Todas",
     sbFilterRunning: "Em execução",
     sbFilterWaiting: "Ação",
-    sbFilterDrafts: "Erros",
+    sbFilterDrafts: "Outros",
     sbFilterDone: "Concluídas",
     sbBadgeRunning: "Ativa",
     sbBadgeWaiting: "Ação",
@@ -526,7 +526,7 @@
     sbBackAll: "Todas",
     sbEmptyRunning: "Nenhuma conversa em execução agora.",
     sbEmptyWaiting: "Nenhuma conversa pendente ou não lida.",
-    sbEmptyDrafts: "Nenhuma conversa com erro.",
+    sbEmptyDrafts: "Nenhuma conversa com erro, rascunho ou ignorada.",
     sbEmptyDone: "Nenhuma conversa concluída encontrada.",
     sbStandaloneWs: "Avulsa",
     sbUntitled: "Conversa sem título",
@@ -631,7 +631,7 @@
     sbFilterAll: "Tümü",
     sbFilterRunning: "Çalışıyor",
     sbFilterWaiting: "Onay",
-    sbFilterDrafts: "Hatalar",
+    sbFilterDrafts: "Diğer",
     sbFilterDone: "Tamamlandı",
     sbBadgeRunning: "Çalışıyor",
     sbBadgeWaiting: "Onay",
@@ -648,7 +648,7 @@
     sbBackAll: "Tümü",
     sbEmptyRunning: "Şu anda çalışan sohbet yok.",
     sbEmptyWaiting: "Onay bekleyen veya okunmamış sohbet yok.",
-    sbEmptyDrafts: "Hatalı sohbet yok.",
+    sbEmptyDrafts: "Hatalı, taslak veya yoksayılan sohbet yok.",
     sbEmptyDone: "Tamamlanmış sohbet bulunamadı.",
     sbStandaloneWs: "Bağımsız",
     sbUntitled: "Başlıksız Sohbet",
@@ -751,9 +751,9 @@
     relayDownloadBlockedMsg: (sizeMB) => `ファイル（${sizeMB} MB）がリレー単一ファイル上限（64 MB）を超えています。LAN 直結に切り替えてください。`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接ダウンロード (${sizeMB} MB)` : "直接ダウンロード",
     sbFilterAll: "すべて",
-    sbFilterRunning: "実行中",
+    sbFilterRunning: "実行",
     sbFilterWaiting: "要対応",
-    sbFilterDrafts: "エラー",
+    sbFilterDrafts: "その他",
     sbFilterDone: "完了",
     sbBadgeRunning: "実行中",
     sbBadgeWaiting: "要対応",
@@ -770,7 +770,7 @@
     sbBackAll: "すべて表示",
     sbEmptyRunning: "実行中の会話はありません",
     sbEmptyWaiting: "要対応・未読の会話はありません",
-    sbEmptyDrafts: "エラーのある会話はありません",
+    sbEmptyDrafts: "エラー・下書き・無視済みの会話はありません",
     sbEmptyDone: "完了済みの会話はありません",
     sbStandaloneWs: "独立した会話",
     sbUntitled: "無題の会話",
@@ -873,9 +873,9 @@
     relayDownloadBlockedMsg: (sizeMB) => `檔案（${sizeMB} MB）超過中繼 64 MB 單檔傳輸上限，請切換區域網路直連後預覽或下載。`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接下載原檔案 (${sizeMB} MB)` : "直接下載原檔案",
     sbFilterAll: "全部",
-    sbFilterRunning: "執行中",
+    sbFilterRunning: "執行",
     sbFilterWaiting: "待處理",
-    sbFilterDrafts: "異常",
+    sbFilterDrafts: "其他",
     sbFilterDone: "完成",
     sbBadgeRunning: "執行中",
     sbBadgeWaiting: "待處理",
@@ -892,7 +892,7 @@
     sbBackAll: "返回全部",
     sbEmptyRunning: "目前沒有執行中的對話",
     sbEmptyWaiting: "目前沒有待處理或未讀的對話",
-    sbEmptyDrafts: "暫無異常對話",
+    sbEmptyDrafts: "暫無異常、草稿或已忽略的對話",
     sbEmptyDone: "暫無已完成的對話",
     sbStandaloneWs: "獨立對話",
     sbUntitled: "未命名對話",
@@ -995,9 +995,9 @@
     relayDownloadBlockedMsg: (sizeMB) => `文件（${sizeMB} MB）超过中继 64 MB 单文件传输上限，请切换局域网直连后预览或下载。`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接下载原文件 (${sizeMB} MB)` : "直接下载原文件",
     sbFilterAll: "全部",
-    sbFilterRunning: "运行中",
+    sbFilterRunning: "运行",
     sbFilterWaiting: "待处理",
-    sbFilterDrafts: "异常",
+    sbFilterDrafts: "其他",
     sbFilterDone: "完成",
     sbBadgeRunning: "运行中",
     sbBadgeWaiting: "待处理",
@@ -1014,7 +1014,7 @@
     sbBackAll: "返回全部",
     sbEmptyRunning: "当前没有运行中的会话",
     sbEmptyWaiting: "当前没有待处理或未读的会话",
-    sbEmptyDrafts: "暂无异常会话",
+    sbEmptyDrafts: "暂无异常、草稿或已忽略的会话",
     sbEmptyDone: "暂无已完成的会话",
     sbStandaloneWs: "独立会话",
     sbUntitled: "未命名会话",
@@ -6962,27 +6962,41 @@
     let running = 0;
     let waiting = 0;
     let otherErrors = 0;
+    let otherIgnored = 0;
     let done = 0;
+    const { list: draftsList, byCascade: draftsByCid } = getDraftsByCascadeMap();
+    const otherCascadeSet = new Set();
+    for (const d of draftsList) {
+      otherCascadeSet.add(d.cascadeId || ("scope:" + d.scopeKey));
+    }
     for (const item of sidebarStatusState.trajectories.values()) {
+      const hasDraft = draftsByCid.has(item.cascadeId);
       if (item.statusKind === "waiting") {
         waiting++;
       } else if (item.statusKind === "running") {
         running++;
       } else if (item.statusKind === "error") {
         otherErrors++;
+        otherCascadeSet.add(item.cascadeId);
       } else if (item.isUnread) {
         waiting++;
-      } else {
+      } else if (item.attentionDismissed) {
+        otherIgnored++;
+        otherCascadeSet.add(item.cascadeId);
+      } else if (!hasDraft) {
         done++;
+      }
+      if (item.statusKind !== "error" && item.attentionDismissed) {
+        otherCascadeSet.add(item.cascadeId);
       }
     }
     return {
       all: sidebarStatusState.trajectories.size,
       running,
       waiting,
-      drafts: otherErrors,
+      drafts: otherCascadeSet.size,
       otherErrors,
-      otherIgnored: 0,
+      otherIgnored,
       done,
     };
   }
@@ -7178,9 +7192,10 @@
 
     const matched = [];
     for (const item of sidebarStatusState.trajectories.values()) {
+      const hasDraft = draftsByCid.has(item.cascadeId);
       if (filter === "running" && item.statusKind === "running") matched.push(item);
       else if (filter === "waiting" && (item.statusKind === "waiting" || (item.statusKind === "done" && item.isUnread))) matched.push(item);
-      else if (filter === "done" && item.statusKind === "done" && !item.isUnread) matched.push(item);
+      else if (filter === "done" && item.statusKind === "done" && !item.isUnread && !item.attentionDismissed && !hasDraft) matched.push(item);
     }
     matched.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -7288,8 +7303,8 @@
           <button type="button" class="mgy-sf-btn sf-all" data-mgy-sf="all" role="tab" aria-label="${esc(T.sbFilterAll)}">${ICONS.sfAll}</button>
           <button type="button" class="mgy-sf-btn sf-running" data-mgy-sf="running" role="tab" aria-label="${esc(T.sbFilterRunning)}">${ICONS.sfRunning}<span class="mgy-sf-cnt" data-mgy-sf-cnt="running"></span></button>
           <button type="button" class="mgy-sf-btn sf-waiting" data-mgy-sf="waiting" role="tab" aria-label="${esc(T.sbFilterWaiting)}">${ICONS.sfWaiting}<span class="mgy-sf-cnt" data-mgy-sf-cnt="waiting"></span><span class="mgy-sf-pin" aria-hidden="true"></span></button>
-          <button type="button" class="mgy-sf-btn sf-drafts" data-mgy-sf="drafts" role="tab" aria-label="${esc(T.sbFilterDrafts)}">${ICONS.sfError}<span class="mgy-sf-cnt" data-mgy-sf-cnt="drafts"></span></button>
           <button type="button" class="mgy-sf-btn sf-done" data-mgy-sf="done" role="tab" aria-label="${esc(T.sbFilterDone)}">${ICONS.sfDone}</button>
+          <button type="button" class="mgy-sf-btn sf-drafts" data-mgy-sf="drafts" role="tab" aria-label="${esc(T.sbFilterDrafts)}">${ICONS.sfDraft}<span class="mgy-sf-cnt" data-mgy-sf-cnt="drafts"></span></button>
         </div>
         <div class="mgy-sf-glide-tip" aria-hidden="true"></div>
       `;

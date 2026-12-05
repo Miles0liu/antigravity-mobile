@@ -3640,5 +3640,6 @@
       "^加载更多已归档会话\\s*\\((\\d+)/(\\d+)\\)$",
       "Carregar mais conversas arquivadas ($1/$2)"
     ]
-  ]
+  ],
+  "运行": "Em execução"
 }

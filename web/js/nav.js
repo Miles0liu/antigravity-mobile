@@ -3032,25 +3032,28 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   const starredCount = activeItems.filter((it) => Boolean(it.annotations?.starred)).length;
   const allRoamingSessionDrafts = window.MgyDraftsSync ? window.MgyDraftsSync.listSessionDrafts() : [];
   const isItemError = (it) => isConversationError(it);
+  const isItemIgnored = (it) => Boolean(it.attentionDismissed || it.errorDismissed || it.interactionDismissed || it.proceedDismissed);
   const isItemPending = (it) => isConversationNeedsAction(it) || (!isConversationRunning(it) && !isItemError(it) && isConversationUnread(it));
+  const isItemOther = (it) => isItemError(it) || DraftManager.has(it.id) || isItemIgnored(it);
   const runningCount = activeItems.filter((it) => isConversationRunning(it)).length;
   const pendingCount = activeItems.filter(isItemPending).length;
-  const errorCount = activeItems.filter(isItemError).length;
-  const completedCount = activeItems.filter((it) => !isConversationRunning(it) && !isItemPending(it) && !isItemError(it)).length;
-  const totalDraftCount = activeItems.filter((it) => DraftManager.has(it.id)).length + allRoamingSessionDrafts.length;
+  const otherErrorCount = activeItems.filter(isItemError).length;
+  const otherConvCount = activeItems.filter(isItemOther).length;
+  const totalDraftCount = otherConvCount + allRoamingSessionDrafts.length;
+  const completedCount = activeItems.filter((it) => !isConversationRunning(it) && !isItemPending(it) && !isItemOther(it)).length;
 
   if (showArchivedOnly && archivedCount === 0) {
     showArchivedOnly = false;
   }
-  if (activeStatusFilter === "other" || activeStatusFilter === "drafts") {
-    activeStatusFilter = "all";
+  if (activeStatusFilter === "error" || activeStatusFilter === "drafts") {
+    activeStatusFilter = "other";
   }
   if (activeStatusFilter === "starred" && starredCount === 0) {
     activeStatusFilter = "all";
     showStarredOnly = false;
   }
   showStarredOnly = activeStatusFilter === "starred";
-  showDraftsOnly = false;
+  showDraftsOnly = activeStatusFilter === "other";
 
   const sortOrder = getConversationSortOrder();
   const pinnedConvRank = new Map((gatewayOrderState.pinnedConversationOrder || []).map((id, idx) => [id, idx]));
@@ -3066,8 +3069,8 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
         if (activeStatusFilter === "starred") return !it.isSideQuestion && Boolean(it.annotations?.starred);
         if (activeStatusFilter === "running") return isConversationRunning(it);
         if (activeStatusFilter === "pending") return isItemPending(it);
-        if (activeStatusFilter === "error") return isItemError(it);
-        if (activeStatusFilter === "completed") return !isConversationRunning(it) && !isItemPending(it) && !isItemError(it);
+        if (activeStatusFilter === "completed") return !isConversationRunning(it) && !isItemPending(it) && !isItemOther(it);
+        if (activeStatusFilter === "other") return isItemOther(it);
         return true;
       });
   const branchScoped = usingServerArchivedPages || activeStatusFilter === "all"
@@ -3089,7 +3092,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       );
   const items = arrangeConversationBranchTree(queryFiltered);
 
-  const visibleRoamingDrafts = (!showArchivedOnly && activeStatusFilter === "all")
+  const visibleRoamingDrafts = (!showArchivedOnly && (activeStatusFilter === "all" || activeStatusFilter === "other"))
     ? allRoamingSessionDrafts.filter((d) => {
         if (!query) return true;
         const hay = [
@@ -3115,11 +3118,11 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
          ${useWorkspaceGrouping && currentVisibleFolderKeys.length > 0 ? `<button type="button" class="conv-ws-fold-btn" data-ws-fold-all="${anyFolderExpanded ? "collapse" : "expand"}">${escapeHtml(_tr(anyFolderExpanded ? "收起全部" : "展开全部"))}</button>` : ""}
        </div>
        <div class="conv-quick-filter-bar">
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all">${escapeHtml(_tr("全部"))} (${activeItems.length})</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${runningCount > 0 ? '<span class="conv-filter-dot is-running"></span>' : ""}${escapeHtml(_tr("运行中"))}${runningCount > 0 ? ` (${runningCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all">${escapeHtml(_tr("全部"))} (${activeItems.length + allRoamingSessionDrafts.length})</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${runningCount > 0 ? '<span class="conv-filter-dot is-running"></span>' : ""}${escapeHtml(_tr("运行"))}${runningCount > 0 ? ` (${runningCount})` : ""}</button>
          <button type="button" class="conv-filter-pill${activeStatusFilter === "pending" ? " active" : ""}" data-conv-filter="pending">${pendingCount > 0 ? '<span class="conv-filter-dot is-pending"></span>' : ""}${escapeHtml(_tr("待处理"))}${pendingCount > 0 ? ` (${pendingCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "error" ? " active" : ""}" data-conv-filter="error">${errorCount > 0 ? '<span class="conv-filter-dot is-error"></span>' : ""}${escapeHtml(_tr("异常"))}${errorCount > 0 ? ` (${errorCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed">${escapeHtml(_tr("已完成"))}${completedCount > 0 ? ` (${completedCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed">${escapeHtml(_tr("完成"))}${completedCount > 0 ? ` (${completedCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "other" ? " active" : ""}" data-conv-filter="other">${otherErrorCount > 0 ? '<span class="conv-filter-dot is-error"></span>' : ""}${escapeHtml(_tr("其他"))}${totalDraftCount > 0 ? ` (${totalDraftCount})` : ""}</button>
        </div>`
     : "";
 
@@ -3142,7 +3145,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
 
   const roamingDraftsHtml = visibleRoamingDrafts.length > 0
     ? `<div class="roaming-drafts-section${showDraftsOnly ? " is-drafts-filter" : ""}">
-        ${!showDraftsOnly ? `<div class="roaming-drafts-section-head"><span>${escapeHtml(typeof t === "function" ? t("新对话草稿") : "新对话草稿")}</span><span class="roaming-drafts-section-count">${visibleRoamingDrafts.length}</span></div>` : ""}
+        ${(!showDraftsOnly || items.length > 0) ? `<div class="roaming-drafts-section-head"><span>${escapeHtml(typeof t === "function" ? t("新对话草稿") : "新对话草稿")}</span><span class="roaming-drafts-section-count">${visibleRoamingDrafts.length}</span></div>` : ""}
         <div class="roaming-drafts-list">${visibleRoamingDrafts.map(renderRoamingDraftCardHtml).join("")}</div>
       </div>`
     : "";
@@ -3184,7 +3187,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
     lastListRenderSig = emptySig;
     listEl.innerHTML = archivedBannerHtml + `
       <div class="loading-state no-match-state${contentBusy ? " hidden" : ""}">
-        <p>${showArchivedOnly ? "暂无已归档会话" : (showDraftsOnly ? "暂无草稿" : "暂无匹配会话")}</p>
+        <p>${escapeHtml(showArchivedOnly ? _tr("暂无已归档会话") : _tr("暂无匹配会话"))}</p>
       </div>
     ` + archivedFooterHtml;
     attachConversationCardInteractions();
@@ -3467,7 +3470,7 @@ function updateWsStickyCollapseBar() {
         const mode = pillBtn.getAttribute("data-conv-filter") || "all";
         activeStatusFilter = (activeStatusFilter === mode && mode !== "all") ? "all" : mode;
         showStarredOnly = activeStatusFilter === "starred";
-        showDraftsOnly = false;
+        showDraftsOnly = activeStatusFilter === "other";
         showArchivedOnly = false;
         renderConversationList(currentTrajectories || {}, { forceReorder: true });
       }
@@ -3768,7 +3771,7 @@ function initConversationCardDelegation() {
       const mode = filterPillBtn.getAttribute("data-conv-filter") || "all";
       activeStatusFilter = (activeStatusFilter === mode && mode !== "all") ? "all" : mode;
       showStarredOnly = activeStatusFilter === "starred";
-      showDraftsOnly = false;
+      showDraftsOnly = activeStatusFilter === "other";
       showArchivedOnly = false;
       renderConversationList(currentTrajectories || {}, { forceReorder: true });
       return;

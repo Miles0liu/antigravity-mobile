@@ -2854,5 +2854,6 @@
   "嵌入式组件请求向当前会话发送以下消息：": "Bu gömülü bileşen mevcut sohbete şu mesajı göndermek istiyor:",
   "允许发送": "Göndermeye İzin Ver",
   "用时 %s": "süre %s",
-  "复制时间": "Saati Kopyala"
+  "复制时间": "Saati Kopyala",
+  "运行": "Çalışıyor"
 }

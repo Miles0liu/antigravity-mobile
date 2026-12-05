@@ -255,7 +255,7 @@ public final class AppSettings {
         }
     }
 
-    /// 首页状态快捷筛选条（全部 / 运行中 / 待处理 / 已完成 / 草稿；本机偏好，默认关闭）
+    /// 首页状态快捷筛选条（全部 / 运行 / 待处理 / 完成 / 其他；本机偏好，默认关闭）
     public var showHomeStatusFilterBar: Bool {
         didSet {
             UserDefaults.standard.set(showHomeStatusFilterBar, forKey: showHomeStatusFilterBarKey)

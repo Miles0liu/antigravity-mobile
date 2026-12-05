@@ -168,7 +168,7 @@ fun CompactBackgroundTasksPill(
 }
 
 /**
- * G3: Horizontal scrollable quick status filter capsule bar (`全部`, `运行中`, `待处理`, `已完成`, `草稿`).
+ * G3: Horizontal scrollable quick status filter capsule bar (`全部`, `运行`, `待处理`, `完成`, `其他`).
  */
 @Composable
 fun StatusQuickFilterBar(
@@ -230,7 +230,7 @@ fun StatusQuickFilterBar(
                             .clip(CircleShape)
                             .background(if (isSelected) Color.White else colors.accentBlue)
                     )
-                } else if (filter == StatusQuickFilter.ERROR && count > 0) {
+                } else if (filter == StatusQuickFilter.DRAFT && counts.otherError > 0) {
                     Box(
                         modifier = Modifier
                             .size(5.5.dp)

@@ -121,6 +121,7 @@ public struct MarkdownCarouselView: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+                .excludeFromContentSwipeBack(isActive: safeIndex > 0)
                 .gesture(
                     DragGesture(minimumDistance: 20)
                         .onEnded { value in

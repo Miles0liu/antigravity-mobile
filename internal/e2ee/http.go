@@ -173,6 +173,10 @@ func isRestrictedInnerHeader(name string) bool {
 	case "accept-encoding", "cf-connecting-ip", "cf-ipcountry", "cf-ray",
 		"x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip", "forwarded":
 		return true
+	case "x-mgy-queue-aware", "x-mgy-async-media-send", "x-mgy-draft-scope", "x-mgy-lang":
+		// Safe client-to-gateway capability/intent headers (stripped before upstream forwarding).
+		// Without these, E2EE mobile/web clients silently lose Managed Queue merge mode and async media handoff.
+		return false
 	}
 	return strings.HasPrefix(lower, "x-mgy-")
 }

@@ -2854,5 +2854,6 @@
   "嵌入式组件请求向当前会话发送以下消息：": "Tiện ích nhúng muốn gửi tin nhắn sau vào cuộc trò chuyện hiện tại:",
   "允许发送": "Cho phép gửi",
   "用时 %s": "mất %s",
-  "复制时间": "Sao chép thời gian"
+  "复制时间": "Sao chép thời gian",
+  "运行": "Đang chạy"
 }

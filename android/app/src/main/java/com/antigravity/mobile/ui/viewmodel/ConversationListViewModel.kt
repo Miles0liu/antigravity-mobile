@@ -106,24 +106,30 @@ enum class StatusQuickFilter(val rawKey: String) {
     ALL("all"),
     RUNNING("running"),
     NEEDS_ACTION("needsAction"),
-    ERROR("error"),
-    COMPLETED("completed");
+    COMPLETED("completed"),
+    DRAFT("draft");
 
     val title: String
         get() = when (this) {
             ALL -> "全部".loc
-            RUNNING -> "运行中".loc
+            RUNNING -> "运行".loc
             NEEDS_ACTION -> "待处理".loc
-            ERROR -> "异常".loc
-            COMPLETED -> "已完成".loc
+            COMPLETED -> "完成".loc
+            DRAFT -> "其他".loc
         }
 
-    fun matches(item: ConversationItem, @Suppress("UNUSED_PARAMETER") hasLocalDraft: Boolean = false): Boolean = when (this) {
+    fun matches(item: ConversationItem, hasLocalDraft: Boolean = false): Boolean = when (this) {
         ALL -> true
         RUNNING -> !item.status.needsAction && item.isWorking
         NEEDS_ACTION -> item.status.needsAction || (!item.isWorking && !item.status.isError && item.isUnread)
-        ERROR -> !item.status.needsAction && !item.isWorking && item.status.isError
-        COMPLETED -> !item.status.needsAction && !item.isWorking && !item.status.isError && !item.isUnread
+        COMPLETED -> !item.isDraft &&
+            !hasLocalDraft &&
+            !item.status.needsAction &&
+            !item.isWorking &&
+            !item.status.isError &&
+            !item.isUnread &&
+            !item.attentionDismissed
+        DRAFT -> item.status.isError || item.isDraft || hasLocalDraft || item.attentionDismissed
     }
 }
 
@@ -131,15 +137,16 @@ data class StatusFilterCounts(
     val all: Int = 0,
     val running: Int = 0,
     val needsAction: Int = 0,
-    val error: Int = 0,
-    val completed: Int = 0
+    val completed: Int = 0,
+    val draft: Int = 0,
+    val otherError: Int = 0
 ) {
     fun countFor(filter: StatusQuickFilter): Int = when (filter) {
         StatusQuickFilter.ALL -> all
         StatusQuickFilter.RUNNING -> running
         StatusQuickFilter.NEEDS_ACTION -> needsAction
-        StatusQuickFilter.ERROR -> error
         StatusQuickFilter.COMPLETED -> completed
+        StatusQuickFilter.DRAFT -> draft
     }
 }
 
@@ -299,27 +306,36 @@ object WorkbenchGroupingEngine {
 
     fun computeStatusFilterCounts(
         items: List<ConversationItem>,
-        @Suppress("UNUSED_PARAMETER") hasLocalDraft: (String) -> Boolean
+        hasLocalDraft: (String) -> Boolean
     ): StatusFilterCounts {
         var running = 0
         var needsAction = 0
-        var error = 0
         var completed = 0
+        var draft = 0
+        var otherError = 0
         for (item in items) {
+            val itemHasDraft = item.isDraft || hasLocalDraft(item.id)
             when {
                 item.status.needsAction -> needsAction++
                 item.isWorking -> running++
-                item.status.isError -> error++
-                item.isUnread -> needsAction++
-                else -> completed++
+                !item.status.isError && item.isUnread -> needsAction++
+            }
+            if (item.status.isError) {
+                otherError++
+            }
+            if (item.status.isError || itemHasDraft || item.attentionDismissed) {
+                draft++
+            } else if (!item.status.needsAction && !item.isWorking && !item.isUnread) {
+                completed++
             }
         }
         return StatusFilterCounts(
             all = items.size,
             running = running,
             needsAction = needsAction,
-            error = error,
-            completed = completed
+            completed = completed,
+            draft = draft,
+            otherError = otherError
         )
     }
 

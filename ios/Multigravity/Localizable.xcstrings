@@ -20098,10 +20098,28 @@
             "value" : "今日"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoje"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bugün"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm nay"
           }
         },
         "zh-Hans" : {
@@ -20114,24 +20132,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今天"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hôm nay"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "오늘"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hoje"
           }
         }
       }
@@ -67876,10 +67876,28 @@
             "value" : "昨日"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어제"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ontem"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dün"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm qua"
           }
         },
         "zh-Hans" : {
@@ -67892,24 +67910,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "昨天"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hôm qua"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "어제"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ontem"
           }
         }
       }
@@ -106446,6 +106446,7 @@
       }
     },
     "重新加载" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -106459,10 +106460,28 @@
             "value" : "再読み込み"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 불러오기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recarregar"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeniden Yükle"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại"
           }
         },
         "zh-Hans" : {
@@ -106475,24 +106494,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新載入"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tải lại"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "새로 고침"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recarregar"
           }
         }
       }
@@ -144620,59 +144621,6 @@
         }
       }
     },
-    "重新加载" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reload"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再読み込み"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다시 불러오기"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recarregar"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yeniden Yükle"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tải lại"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新加载"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新載入"
-          }
-        }
-      }
-    },
     "页面渲染进程已中断" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -144726,52 +144674,161 @@
         }
       }
     },
-    "今天" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Today" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "今日" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "오늘" } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Hoje" } },
-        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Bugün" } },
-        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hôm nay" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "今天" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "今天" } }
-      }
-    },
-    "昨天" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Yesterday" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "昨日" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "어제" } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Ontem" } },
-        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Dün" } },
-        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hôm qua" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "昨天" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "昨天" } }
-      }
-    },
     "用时 %@" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "took %@" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "所要 %@" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "소요 %@" } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "levou %@" } },
-        "tr" : { "stringUnit" : { "state" : "translated", "value" : "süre %@" } },
-        "vi" : { "stringUnit" : { "state" : "translated", "value" : "mất %@" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用时 %@" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "耗時 %@" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "took %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所要 %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소요 %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "levou %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "süre %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mất %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用时 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "耗時 %@"
+          }
+        }
       }
     },
     "复制时间" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy Timestamp" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "時刻をコピー" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "시간 복사" } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Copiar horário" } },
-        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Saati Kopyala" } },
-        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sao chép thời gian" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "复制时间" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "複製時間" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Timestamp"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時刻をコピー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간 복사"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar horário"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saati Kopyala"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép thời gian"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製時間"
+          }
+        }
+      }
+    },
+    "运行" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em execução"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışıyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang chạy"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行"
+          }
+        }
       }
     }
   },
