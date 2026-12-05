@@ -2894,7 +2894,10 @@
     "正在解析对话内容…": "Analisando conteúdo da conversa…",
     "正在同步上下文信息…": "Sincronizando metadados do contexto…",
     "未读": "Não lida",
-    "正在加载归档会话…": "Carregando conversas arquivadas…"
+    "正在加载归档会话…": "Carregando conversas arquivadas…",
+    "用时 %s": "Levou %s",
+    "复制时间": "Copiar horário",
+    "已复制时间": "Horário copiado"
   },
   "rules": [
     [

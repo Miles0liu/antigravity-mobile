@@ -27,6 +27,7 @@ func resetQueueCoordForTest(t *testing.T) {
 	queueCoordLoaded = false
 	queueCoordDir = ""
 	queueModesByCascade = make(map[string]string)
+	pausedByRevert = make(map[string]bool)
 	managedQueues = make(map[string][]managedQueueEntry)
 	dispatchingCascades = make(map[string]bool)
 	dispatchBackoff = make(map[string]time.Time)
@@ -338,5 +339,173 @@ func TestFilterQueuedMessagesMatchesMergedDispatchAndDispatchedMarker(t *testing
 	mergedOut := p.MergeWithManagedQueuedMessages(cid, []QueuedMessageItem{{ID: "upstream-echo", ClientMessageID: "cid-3", Text: "刚点立即发送的条目"}})
 	if len(mergedOut) != 0 {
 		t.Fatalf("expected recently dispatched item to be suppressed immediately, got %+v", mergedOut)
+	}
+}
+
+func TestManagedQueue_DispatchingStateMachineLockAndRecovery(t *testing.T) {
+	resetQueueCoordForTest(t)
+	cid := "cid-dispatch-sm-1"
+
+	releaseUpstream := make(chan struct{})
+	sendStarted := make(chan struct{}, 1)
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			select {
+			case sendStarted <- struct{}{}:
+			default:
+			}
+			<-releaseUpstream
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	sigBefore := p.ManagedQueueSignature(cid)
+	if sigBefore != "" {
+		t.Fatalf("expected empty ManagedQueueSignature initially, got %q", sigBefore)
+	}
+	p.EnqueueManagedQueueItem(cid, "cmid-sm-1", "MODEL_A", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "queued prompt"}},
+	})
+	sigQueued := p.ManagedQueueSignature(cid)
+	if sigQueued == "" || sigQueued == sigBefore {
+		t.Fatalf("expected ManagedQueueSignature to change after enqueue, got %q", sigQueued)
+	}
+
+	// Manual dispatch marks entry as "dispatching" on disk without deleting it before upstream 2xx.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/gateway/queue-mode/dispatch",
+		strings.NewReader(`{"cascadeId":"`+cid+`","scope":"all","dispatchClientMessageId":"disp-sm-1"}`))
+	p.HandleQueueModeDispatch(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manual dispatch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	select {
+	case <-sendStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for upstream SendUserCascadeMessage")
+	}
+
+	// While in flight: UI hides dispatching item, disk retains it as "dispatching", and concurrent dispatch gets 409.
+	if visible := p.GetManagedQueuedMessages(cid); len(visible) != 0 {
+		t.Fatalf("expected dispatching item hidden from GetManagedQueuedMessages, got %+v", visible)
+	}
+	queueCoordMu.Lock()
+	inFlightEntries := append([]managedQueueEntry(nil), managedQueues[cid]...)
+	queueCoordMu.Unlock()
+	if len(inFlightEntries) != 1 || inFlightEntries[0].State != managedQueueStateDispatching || inFlightEntries[0].DispatchClientMessageID != "disp-sm-1" {
+		t.Fatalf("expected 1 dispatching entry retained until 2xx, got %+v", inFlightEntries)
+	}
+
+	recDup := httptest.NewRecorder()
+	reqDup := httptest.NewRequest(http.MethodPost, "/gateway/queue-mode/dispatch",
+		strings.NewReader(`{"cascadeId":"`+cid+`","scope":"all"}`))
+	p.HandleQueueModeDispatch(recDup, reqDup)
+	if recDup.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for concurrent manual dispatch, got %d body=%s", recDup.Code, recDup.Body.String())
+	}
+
+	close(releaseUpstream)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		queueCoordMu.Lock()
+		n := len(managedQueues[cid])
+		busy := dispatchingCascades[cid]
+		queueCoordMu.Unlock()
+		if n == 0 && !busy {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	queueCoordMu.Lock()
+	afterCount := len(managedQueues[cid])
+	queueCoordMu.Unlock()
+	if afterCount != 0 {
+		t.Fatalf("expected entry removed from managedQueues after 2xx, got %d", afterCount)
+	}
+
+	// Crash-recovery reconciliation: landed entry is finalized; missing entry reverts to "queued".
+	cidLanded := "cid-recover-landed"
+	cidMissing := "cid-recover-missing"
+	pRec := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["cascadeId"] == cidLanded {
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cidLanded + `","steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"clientMessageId":"disp-landed-1","items":[{"text":"already sent"}]}}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cidMissing + `","steps":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	managedQueues[cidLanded] = []managedQueueEntry{{
+		ID: "mgyq-landed", CascadeID: cidLanded, Text: "already sent",
+		State: managedQueueStateDispatching, DispatchClientMessageID: "disp-landed-1", DispatchedAtMs: time.Now().UnixMilli(),
+		Payload: map[string]interface{}{"cascadeId": cidLanded},
+	}}
+	managedQueues[cidMissing] = []managedQueueEntry{{
+		ID: "mgyq-missing", CascadeID: cidMissing, Text: "never arrived",
+		State: managedQueueStateDispatching, DispatchClientMessageID: "disp-missing-1", DispatchedAtMs: time.Now().UnixMilli(),
+		Payload: map[string]interface{}{"cascadeId": cidMissing},
+	}}
+	persistManagedQueuesLocked()
+	queueCoordMu.Unlock()
+
+	pRec.reconcileStaleDispatchingForCascade(cidLanded)
+	pRec.reconcileStaleDispatchingForCascade(cidMissing)
+
+	queueCoordMu.Lock()
+	landedLeft := len(managedQueues[cidLanded])
+	missingEntries := append([]managedQueueEntry(nil), managedQueues[cidMissing]...)
+	queueCoordMu.Unlock()
+	if landedLeft != 0 {
+		t.Fatalf("expected landed stale dispatching entry finalized, got %d", landedLeft)
+	}
+	if len(missingEntries) != 1 || missingEntries[0].State != managedQueueStateQueued || missingEntries[0].DispatchClientMessageID != "" {
+		t.Fatalf("expected unconfirmed stale dispatching entry reverted to queued, got %+v", missingEntries)
+	}
+}
+
+func TestManagedQueue_PauseAndResumeOnRevert(t *testing.T) {
+	resetQueueCoordForTest(t)
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	cid := "cid-revert-pause-1"
+
+	item := p.EnqueueManagedQueueItem(cid, "cmid-rp-1", "MODEL_A", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "hold after revert"}},
+	})
+	p.PauseManagedQueueForRevert(cid)
+	if !p.IsManagedQueuePausedByRevert(cid) {
+		t.Fatal("expected IsManagedQueuePausedByRevert to be true")
+	}
+	if visible := p.GetManagedQueuedMessages(cid); len(visible) != 1 {
+		t.Fatalf("expected paused queue item to remain visible in UI, got %d", len(visible))
+	}
+
+	// Auto-dispatch must be skipped while paused by revert.
+	p.TryDispatchManagedQueueAsync(cid, &TrajectoryDetails{Status: "CASCADE_RUN_STATUS_IDLE"})
+	queueCoordMu.Lock()
+	dispatching := dispatchingCascades[cid]
+	queueCoordMu.Unlock()
+	if dispatching {
+		t.Fatal("expected TryDispatchManagedQueueAsync to skip auto-dispatch while pausedByRevert is set")
+	}
+
+	// Removing all queued items clears pausedByRevert automatically.
+	if !p.RemoveManagedQueueItem(cid, item.ID, "") {
+		t.Fatal("expected RemoveManagedQueueItem to succeed")
+	}
+	if p.IsManagedQueuePausedByRevert(cid) {
+		t.Fatal("expected pausedByRevert cleared once all queued items removed")
 	}
 }

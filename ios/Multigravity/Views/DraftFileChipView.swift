@@ -315,13 +315,13 @@ final class DraftVideoThumbnailCache {
             return existing
         }
         let ext = url.pathExtension.isEmpty ? (preferredExtension.isEmpty ? "mp4" : preferredExtension) : url.pathExtension
-        if let persistentHit = CacheManager.shared.cachedMediaFileURL(forKey: key, preferredExtension: ext) {
+        if let persistentHit = await CacheManager.shared.cachedMediaFileURLAsync(forKey: key, preferredExtension: ext) {
             localFileCache[key] = persistentHit
             return persistentHit
         }
         // Also try attachmentId key when URL is /api/v1/attachments/<id>
         let lastSeg = url.lastPathComponent
-        if !lastSeg.isEmpty, let attHit = CacheManager.shared.cachedMediaFileURL(forKey: lastSeg, preferredExtension: ext) {
+        if !lastSeg.isEmpty, let attHit = await CacheManager.shared.cachedMediaFileURLAsync(forKey: lastSeg, preferredExtension: ext) {
             localFileCache[key] = attHit
             return attHit
         }
@@ -336,7 +336,7 @@ final class DraftVideoThumbnailCache {
                 return nil
             }
             guard !data.isEmpty else { return nil }
-            if let saved = CacheManager.shared.storeMediaData(data, forKeys: [key, lastSeg], preferredExtension: ext) {
+            if let saved = await CacheManager.shared.storeMediaDataAsync(data, forKeys: [key, lastSeg], preferredExtension: ext) {
                 localFileCache[key] = saved
                 return saved
             }

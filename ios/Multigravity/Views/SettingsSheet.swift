@@ -13,6 +13,7 @@ public struct SettingsSheet: View {
     @State private var tipJar = TipJarManager.shared
     @State private var showTipJarSheet: Bool = false
     @State private var showClearCacheAlert: Bool = false
+    @State private var cachedBytes: Int64 = 0
     @State private var showUnpairAlert: Bool = false
     @State private var lanAddress: String = ""
     @State private var customAddress: String = ""
@@ -531,7 +532,7 @@ public struct SettingsSheet: View {
                     HStack {
                         Text(String(localized: "当前本地缓存"))
                         Spacer()
-                        Text(ByteCountFormatter.string(fromByteCount: CacheManager.shared.totalLocalCacheBytes(), countStyle: .file))
+                        Text(ByteCountFormatter.string(fromByteCount: cachedBytes, countStyle: .file))
                             .foregroundColor(.secondary)
                             .monospacedDigit()
                     }
@@ -750,11 +751,13 @@ public struct SettingsSheet: View {
         }
         .task {
             DiagnosticLogStore.shared.setCurrentScreen("Settings")
+            async let cacheBytesLoad: Int64 = CacheManager.shared.totalLocalCacheBytesAsync()
             async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
             async let aiAssistRefresh: Void = aiAssist.fetchStatus()
             async let alertPrefsRefresh: Void = pushManager.fetchAlertPreferences()
             async let tipJarRefresh: Void = tipJar.loadProductsIfNeeded()
             _ = await connectionManager.probeEndpoints()
+            cachedBytes = await cacheBytesLoad
             _ = await (authRefresh, aiAssistRefresh, alertPrefsRefresh, tipJarRefresh)
 
             guard !Task.isCancelled else { return }
@@ -856,6 +859,9 @@ public struct SettingsSheet: View {
                 CacheManager.shared.clearCache()
                 DocumentCacheManager.shared.clearCache()
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                Task {
+                    cachedBytes = await CacheManager.shared.totalLocalCacheBytesAsync()
+                }
             }
         } message: {
             Text("本地缓存的会话消息、方案及离线文档将被清理，下次访问时将从网关重新拉取。")

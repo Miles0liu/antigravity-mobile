@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
         apiClient = ApiClient(applicationContext, prefs, connectionManager)
         wsClient = StreamWebSocketClient(prefs, connectionManager)
         draftSyncManager = DraftSyncManager(apiClient, prefs)
-        cacheManager = CacheManager(applicationContext)
+        cacheManager = CacheManager.getInstance(applicationContext)
         cacheManager.pruneRollingCaches(prefs.cacheRetentionDays, prefs.mediaCacheMaxMB)
         val documentCacheManager = com.antigravity.mobile.data.service.DocumentCacheManager(applicationContext)
         gatewayProfileStore.attachRuntimeDependencies(

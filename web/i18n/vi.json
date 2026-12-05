@@ -2894,7 +2894,10 @@
     "正在解析对话内容…": "Đang phân tích nội dung hội thoại…",
     "正在同步上下文信息…": "Đang đồng bộ siêu dữ liệu ngữ cảnh…",
     "未读": "Chưa đọc",
-    "正在加载归档会话…": "Đang tải cuộc trò chuyện đã lưu trữ…"
+    "正在加载归档会话…": "Đang tải cuộc trò chuyện đã lưu trữ…",
+    "用时 %s": "Mất %s",
+    "复制时间": "Sao chép thời gian",
+    "已复制时间": "Đã sao chép thời gian"
   },
   "rules": [
     [

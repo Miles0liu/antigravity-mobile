@@ -2846,5 +2846,13 @@
   "14 天": "14 dias",
   "30 天": "30 dias",
   "1 GB（默认）": "1 GB (Padrão)",
-  "更新未读状态失败": "Falha ao atualizar status de não lida"
+  "更新未读状态失败": "Falha ao atualizar status de não lida",
+  "与桌面端和网页端共享同一套限额。E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。": "Compartilhado com os clientes desktop e web. O relay E2EE tem um limite rígido de 64 MB por arquivo; conexões diretas em LAN podem aumentá-lo conforme necessário.",
+  "网页渲染已重置，点击重新加载": "Renderização web redefinida. Toque para recarregar",
+  "HTML 文件过大（超过 4 MB），为防止渲染异常请使用外部应用打开或分享。": "O arquivo HTML é muito grande (mais de 4 MB). Abra em um app externo ou compartilhe para evitar falhas de renderização.",
+  "确认发送消息": "Confirmar envio de mensagem",
+  "嵌入式组件请求向当前会话发送以下消息：": "Este widget incorporado deseja enviar a seguinte mensagem para a conversa atual:",
+  "允许发送": "Permitir envio",
+  "用时 %s": "levou %s",
+  "复制时间": "Copiar horário"
 }

@@ -2846,5 +2846,13 @@
   "14 天": "14 days",
   "30 天": "30 days",
   "1 GB（默认）": "1 GB (Default)",
-  "更新未读状态失败": "Failed to update unread state"
+  "更新未读状态失败": "Failed to update unread state",
+  "与桌面端和网页端共享同一套限额。E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。": "Shared with desktop and web clients. E2EE relay has a hard 64 MB per-file limit; LAN direct connections can raise it as needed.",
+  "网页渲染已重置，点击重新加载": "Web view renderer reset. Tap to reload",
+  "HTML 文件过大（超过 4 MB），为防止渲染异常请使用外部应用打开或分享。": "HTML file is too large (over 4 MB). Open in an external app or share to avoid renderer issues.",
+  "确认发送消息": "Confirm Send Message",
+  "嵌入式组件请求向当前会话发送以下消息：": "This embedded widget wants to send the following message to the current conversation:",
+  "允许发送": "Allow Send",
+  "用时 %s": "took %s",
+  "复制时间": "Copy Timestamp"
 }

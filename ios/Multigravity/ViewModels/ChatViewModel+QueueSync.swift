@@ -524,6 +524,10 @@ extension ChatViewModel {
         let currentContextItems = contextItems ?? self.selectedContextItems
         let hasContextItems = !currentContextItems.isEmpty
         guard (!text.isEmpty || hasImages || hasFiles || hasSlash || hasContextItems), let url = settings.serverURL else { return false }
+        isSending = true
+        defer {
+            isSending = false
+        }
         // The gateway appends the attachment block to the text; mirror it locally so optimistic
         // bubbles and queued items match what the server will echo back.
         let bodyText = AttachmentRules.appendBlock(to: text, files: sendFiles)
@@ -564,12 +568,8 @@ extension ChatViewModel {
             }
         }
         
-        isSending = true
         if !isPostSendStopGuarded {
             armPostSendStopGuard(duration: 0.65)
-        }
-        defer {
-            isSending = false
         }
         currentTurnHadRemoteApproval = false
         AppReviewManager.shared.cancelScheduledPrompt()
@@ -795,7 +795,7 @@ extension ChatViewModel {
                 return SlashCommandMention(name: slash, icon: icon, kind: kind, definitionPath: matched?.definitionPath)
             }
         }()
-        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, slashCommands: optSlashMentions, clientMessageId: clientMessageId)
+        let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, timestamp: MessageTimestampFormatter.isoNow(), slashCommands: optSlashMentions, clientMessageId: clientMessageId)
         messages.append(optimisticMsg)
         self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optimisticMsg))
         self.isShowingCachedMessages = false

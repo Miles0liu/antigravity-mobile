@@ -34,10 +34,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -410,16 +412,29 @@ fun VideoPreviewDialog(
     val dismissThresholdPx = remember(density) { with(density) { 110.dp.toPx() } }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Resolve cached local video file first so sent/viewed videos play instantly without re-fetching gateway
-    val resolvedUri = remember(source, title) {
-        val cacheMgr = com.antigravity.mobile.data.service.CacheManager(context)
+    // Resolve cached local video file off Main thread via shared singleton CacheManager and pin it while open.
+    val cacheMgr = remember(context) { com.antigravity.mobile.data.service.CacheManager.getInstance(context) }
+    val resolvedMedia by produceState<Pair<java.io.File?, Uri>?>(initialValue = null, source, title) {
         val ext = title.substringAfterLast('.', "").takeIf { it.isNotBlank() }
-        val cached = cacheMgr.getCachedMediaFile(source, ext)
+        val cached = cacheMgr.getCachedMediaFileSuspending(source, ext)
             ?: Regex("/api/v1/attachments/([^/?#]+)").find(source)?.groupValues?.getOrNull(1)?.let { id ->
-                cacheMgr.getCachedMediaFile(id, ext) ?: cacheMgr.getCachedMediaFile("/api/v1/attachments/$id", ext)
+                cacheMgr.getCachedMediaFileSuspending(id, ext)
+                    ?: cacheMgr.getCachedMediaFileSuspending("/api/v1/attachments/$id", ext)
             }
-        if (cached != null) Uri.fromFile(cached) else Uri.parse(source)
+        value = cached to (if (cached != null) Uri.fromFile(cached) else Uri.parse(source))
     }
+    val pinnedFile = resolvedMedia?.first
+    DisposableEffect(pinnedFile) {
+        if (pinnedFile != null) {
+            cacheMgr.pinMediaFile(pinnedFile)
+        }
+        onDispose {
+            if (pinnedFile != null) {
+                cacheMgr.unpinMediaFile(pinnedFile)
+            }
+        }
+    }
+    val resolvedUri = resolvedMedia?.second
 
     val dragProgress = (dragOffsetY / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
     val backdropAlpha = (1f - dragProgress * 0.72f).coerceIn(0.25f, 1f)
@@ -449,25 +464,32 @@ fun VideoPreviewDialog(
                     )
                 }
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        val mc = MediaController(ctx)
-                        mc.setAnchorView(this)
-                        setMediaController(mc)
-                        setVideoURI(resolvedUri)
-                        setOnPreparedListener { mp ->
-                            mp.isLooping = false
-                            start()
+            if (resolvedUri != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            val mc = MediaController(ctx)
+                            mc.setAnchorView(this)
+                            setMediaController(mc)
+                            setVideoURI(resolvedUri)
+                            setOnPreparedListener { mp ->
+                                mp.isLooping = false
+                                start()
+                            }
                         }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.Center)
-                    .offset { IntOffset(0, dragOffsetY.roundToInt()) }
-                    .graphicsLayer(scaleX = contentScale, scaleY = contentScale)
-            )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
+                        .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                        .graphicsLayer(scaleX = contentScale, scaleY = contentScale)
+                )
+            } else {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
 
             Row(
                 modifier = Modifier

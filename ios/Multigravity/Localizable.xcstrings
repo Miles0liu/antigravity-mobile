@@ -144513,6 +144513,266 @@
           }
         }
       }
+    },
+    "交互组件请求发送消息" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interactive widget wants to send a message"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インタラクティブウィジェットがメッセージ送信を要求しています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화형 위젯이 메시지 전송을 요청했습니다"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O componente interativo solicita enviar uma mensagem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkileşimli bileşen mesaj göndermek istiyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiện ích tương tác muốn gửi tin nhắn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交互组件请求发送消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互動元件請求傳送訊息"
+          }
+        }
+      }
+    },
+    "允许发送" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Send"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信を許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전송 허용"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir envio"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Göndermeye İzin Ver"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho phép gửi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许发送"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許傳送"
+          }
+        }
+      }
+    },
+    "重新加载" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再読み込み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 불러오기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recarregar"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Yükle"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải lại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新載入"
+          }
+        }
+      }
+    },
+    "页面渲染进程已中断" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web view process was interrupted"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ページの描画プロセスが中断されました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 렌더링 프로세스가 중단되었습니다"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O processo de renderização foi interrompido"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa işleme süreci kesintiye uğradı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiến trình hiển thị trang đã bị gián đoạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面渲染进程已中断"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面算繪程序已中斷"
+          }
+        }
+      }
+    },
+    "今天" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Today" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "今日" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "오늘" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Hoje" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Bugün" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hôm nay" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "今天" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "今天" } }
+      }
+    },
+    "昨天" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Yesterday" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "昨日" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "어제" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Ontem" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Dün" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hôm qua" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "昨天" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "昨天" } }
+      }
+    },
+    "用时 %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "took %@" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "所要 %@" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "소요 %@" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "levou %@" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "süre %@" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "mất %@" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用时 %@" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "耗時 %@" } }
+      }
+    },
+    "复制时间" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy Timestamp" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "時刻をコピー" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "시간 복사" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Copiar horário" } },
+        "tr" : { "stringUnit" : { "state" : "translated", "value" : "Saati Kopyala" } },
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sao chép thời gian" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "复制时间" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "複製時間" } }
+      }
     }
   },
   "version" : "1.0"

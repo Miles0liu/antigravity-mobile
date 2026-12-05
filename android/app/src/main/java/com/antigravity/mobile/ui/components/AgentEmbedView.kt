@@ -7,6 +7,7 @@ import android.os.Looper
 import android.net.Uri
 import android.util.LruCache
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -524,10 +525,17 @@ private object AgentEmbedSecurityPolicy {
     }
 
     fun isBlockedSubresourceScheme(scheme: String?): Boolean {
-        val s = scheme?.lowercase() ?: return false
-        return s == "file" || s == "content" || s == "intent" || s == "javascript"
+        val s = scheme?.lowercase() ?: return true
+        return s != "about" && s != "data" && s != "blob"
     }
 }
+
+private data class PendingEmbedSendRequest(
+    val cascadeId: String,
+    val message: String,
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit
+)
 
 /**
  * Native Android WebView wrapper rendering Agent Embed HTML in an isolated about:blank sandbox.
@@ -543,6 +551,7 @@ private fun AgentEmbedWebViewContainer(
     onHeightMeasured: ((Int) -> Unit)? = null,
     onTitleDetected: ((String) -> Unit)? = null
 ) {
+    val colors = AntigravityTheme.colors
     val initialIsDark = remember(htmlContent) { isDark }
     val enhancedHtml = remember(htmlContent, initialIsDark) {
         AgentEmbedHtmlBuilder.build(htmlContent, initialIsDark)
@@ -553,7 +562,112 @@ private fun AgentEmbedWebViewContainer(
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
     val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var renderCrashed by remember(htmlContent) { mutableStateOf(false) }
+    var reloadGeneration by remember(htmlContent) { mutableIntStateOf(0) }
+    var pendingSendRequest by remember(htmlContent) { mutableStateOf<PendingEmbedSendRequest?>(null) }
 
+    pendingSendRequest?.let { pending ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingSendRequest = null
+                pending.onCancel()
+            },
+            title = {
+                Text(
+                    text = "确认发送消息".loc,
+                    color = colors.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "嵌入式组件请求向当前会话发送以下消息：".loc,
+                        color = colors.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    val preview = if (pending.message.length > 400) pending.message.take(400) + "…" else pending.message
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceVariant.copy(alpha = 0.6f))
+                            .border(0.6.dp, colors.border, RoundedCornerShape(8.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = preview,
+                            color = colors.textPrimary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingSendRequest = null
+                        pending.onConfirm()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
+                ) {
+                    Text("允许发送".loc)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingSendRequest = null
+                        pending.onCancel()
+                    }
+                ) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            },
+            containerColor = colors.surface
+        )
+    }
+
+    if (renderCrashed) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .border(0.7.dp, colors.border, RoundedCornerShape(10.dp))
+                    .clickable {
+                        renderCrashed = false
+                        reloadGeneration++
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = colors.accentIndigo,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "网页渲染已重置，点击重新加载".loc,
+                    color = colors.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        return
+    }
+
+    key(reloadGeneration) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -592,29 +706,58 @@ private fun AgentEmbedWebViewContainer(
 
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val reqUrl = request?.url ?: return true
+                        if (!request.isForMainFrame) {
+                            return true
+                        }
                         val scheme = reqUrl.scheme?.lowercase().orEmpty()
                         if (reqUrl.toString() == "about:blank" || scheme == "about") {
                             return false
                         }
-                        if (request.isForMainFrame && request.hasGesture() && (scheme == "http" || scheme == "https")) {
+                        if (request.hasGesture() && (scheme == "http" || scheme == "https")) {
                             com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(ctx, reqUrl.toString())
                         }
                         return true
                     }
 
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        val scheme = request?.url?.scheme
-                        if (AgentEmbedSecurityPolicy.isBlockedSubresourceScheme(scheme)) {
-                            return WebResourceResponse(
-                                "text/plain",
-                                "UTF-8",
-                                403,
-                                "Forbidden",
-                                emptyMap(),
-                                ByteArrayInputStream(ByteArray(0))
-                            )
+                        if (request != null) {
+                            val rawUrl = request.url?.toString().orEmpty()
+                            if (rawUrl == GenerativeUIHtmlHelper.ALLOWED_TAILWIND_CDN_URL) {
+                                return super.shouldInterceptRequest(view, request)
+                            }
+                            val scheme = request.url?.scheme?.lowercase()
+                            val allowedDataScheme = scheme == "data" || scheme == "blob"
+                            val blockedNonMainFrame = !request.isForMainFrame && !allowedDataScheme
+                            if (blockedNonMainFrame || AgentEmbedSecurityPolicy.isBlockedSubresourceScheme(scheme)) {
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "UTF-8",
+                                    403,
+                                    "Forbidden",
+                                    emptyMap(),
+                                    ByteArrayInputStream(ByteArray(0))
+                                )
+                            }
                         }
                         return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        isReleased.set(true)
+                        pendingSendRequest = null
+                        view?.let { wv ->
+                            runCatching {
+                                wv.stopLoading()
+                                wv.removeJavascriptInterface("AndroidAgentEmbedBridge")
+                                wv.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
+                                wv.webChromeClient = null
+                                wv.webViewClient = WebViewClient()
+                                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                                wv.destroy()
+                            }
+                        }
+                        renderCrashed = true
+                        return true
                     }
                 }
 
@@ -685,13 +828,40 @@ private fun AgentEmbedWebViewContainer(
                                         // Ignore JS-supplied cascadeId; bind strictly to host conversation.
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
                                         if (msg.isNotBlank() && cid.isNotBlank()) {
-                                            CoroutineScope(Dispatchers.IO).launch {
-                                                val res = runCatching { inst.sendMessage(cid, msg) }
-                                                if (res.isSuccess) {
-                                                    dispatchBridgeReply(reqId, jsonrpc, ok = true)
-                                                } else {
-                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = res.exceptionOrNull()?.message)
+                                            Handler(Looper.getMainLooper()).post {
+                                                if (isReleased.get() || !activeMainOriginIsAbout.get()) {
+                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Embed inactive")
+                                                    return@post
                                                 }
+                                                val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
+                                                if (currentUrl.isNotEmpty() && !currentUrl.startsWith("about:")) {
+                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Untrusted origin")
+                                                    return@post
+                                                }
+                                                if (pendingSendRequest != null) {
+                                                    dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Message confirmation already pending")
+                                                    return@post
+                                                }
+                                                pendingSendRequest = PendingEmbedSendRequest(
+                                                    cascadeId = cid,
+                                                    message = msg,
+                                                    onConfirm = {
+                                                        CoroutineScope(Dispatchers.IO).launch {
+                                                            val res = runCatching { inst.sendMessage(cid, msg) }
+                                                            val sendResult = res.getOrNull()
+                                                            if (res.isSuccess && sendResult?.isSuccess == true) {
+                                                                dispatchBridgeReply(reqId, jsonrpc, ok = true)
+                                                            } else {
+                                                                val errText = sendResult?.exceptionOrNull()?.message
+                                                                    ?: res.exceptionOrNull()?.message
+                                                                dispatchBridgeReply(reqId, jsonrpc, ok = false, error = errText)
+                                                            }
+                                                        }
+                                                    },
+                                                    onCancel = {
+                                                        dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "User cancelled message send")
+                                                    }
+                                                )
                                             }
                                         } else {
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "No active conversation bound")
@@ -793,6 +963,7 @@ private fun AgentEmbedWebViewContainer(
         },
         onRelease = { webView ->
             isReleased.set(true)
+            pendingSendRequest = null
             runCatching {
                 webView.stopLoading()
                 webView.removeJavascriptInterface("AndroidAgentEmbedBridge")
@@ -807,6 +978,7 @@ private fun AgentEmbedWebViewContainer(
             }
         }
     )
+    }
 }
 
 /**
@@ -825,14 +997,16 @@ private object AgentEmbedHtmlBuilder {
                 document.addEventListener('gestureend', function(e) { e.preventDefault(); });
 
                 // Phase 3: interactive postMessage bridge for sendMessage / callServerTool
-                window.parent = window.parent || {};
-                window.parent.postMessage = function(data) {
-                  try {
-                    if (window.AndroidAgentEmbedBridge && window.AndroidAgentEmbedBridge.postMessage) {
-                      window.AndroidAgentEmbedBridge.postMessage(typeof data === 'string' ? data : JSON.stringify(data || {}));
-                    }
-                  } catch(e) {}
-                };
+                if (window === window.top) {
+                  window.parent = window.parent || {};
+                  window.parent.postMessage = function(data) {
+                    try {
+                      if (window === window.top && window.AndroidAgentEmbedBridge && window.AndroidAgentEmbedBridge.postMessage) {
+                        window.AndroidAgentEmbedBridge.postMessage(typeof data === 'string' ? data : JSON.stringify(data || {}));
+                      }
+                    } catch(e) {}
+                  };
+                }
 
                 function reportSize() {
                   try {

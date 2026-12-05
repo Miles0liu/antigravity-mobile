@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -162,6 +163,10 @@ public final class CacheManager: @unchecked Sendable {
     private static let encoder = JSONEncoder()
 
     private var storageNamespace: String = ""
+    /// Ref-counted active preview/playback file paths protected from rolling eviction (`lock`-guarded).
+    private var pinnedMediaCounts: [String: Int] = [:]
+    /// Per-namespace in-memory cache of `media_index.json` (`ioQueue`-only).
+    private var mediaIndexCache: [String: [String: String]] = [:]
 
     private func directory(forNamespace ns: String) -> URL {
         if ns.isEmpty {
@@ -249,7 +254,8 @@ public final class CacheManager: @unchecked Sendable {
         }
 
         let targetDir = directory(forNamespace: namespace)
-        ioQueue.async {
+        ioQueue.async { [weak self] in
+            self?.mediaIndexCache.removeValue(forKey: namespace)
             let fm = FileManager.default
             if namespace.isEmpty {
                 if let items = try? fm.contentsOfDirectory(at: targetDir, includingPropertiesForKeys: nil) {
@@ -1272,124 +1278,415 @@ public final class CacheManager: @unchecked Sendable {
         return String(format: "%016llx", hash)
     }
 
-    public func cachedMediaFileURL(forKey key: String, preferredExtension: String = "bin") -> URL? {
+    private static func sha256Hex(of data: Data) -> String {
+        let digest = SHA256.hash(data: data)
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func sha256Hex(ofFileAt url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = (try? handle.read(upToCount: 256 * 1024)) ?? nil
+            if let chunk, !chunk.isEmpty {
+                hasher.update(data: chunk)
+                return true
+            }
+            return false
+        }) {}
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func pinMediaURL(_ url: URL) {
+        guard url.isFileURL else { return }
+        let path = url.standardizedFileURL.path
+        lock.lock()
+        pinnedMediaCounts[path, default: 0] += 1
+        lock.unlock()
+    }
+
+    public func unpinMediaURL(_ url: URL) {
+        guard url.isFileURL else { return }
+        let path = url.standardizedFileURL.path
+        lock.lock()
+        if let count = pinnedMediaCounts[path] {
+            if count <= 1 {
+                pinnedMediaCounts.removeValue(forKey: path)
+            } else {
+                pinnedMediaCounts[path] = count - 1
+            }
+        }
+        lock.unlock()
+    }
+
+    private func pinnedMediaPathsSnapshot() -> Set<String> {
+        lock.lock()
+        let keys = Set(pinnedMediaCounts.keys)
+        lock.unlock()
+        return keys
+    }
+
+    private func currentNamespaceAndMediaDir() -> (namespace: String, dir: URL, blobsDir: URL, indexURL: URL) {
+        lock.lock()
+        let ns = storageNamespace
+        lock.unlock()
+        let base = directory(forNamespace: ns)
+        let dir = base.appendingPathComponent("media_cache", isDirectory: true)
+        let blobsDir = dir.appendingPathComponent("blobs", isDirectory: true)
+        let indexURL = dir.appendingPathComponent("media_index.json")
+        let fm = FileManager.default
+        try? fm.createDirectory(at: blobsDir, withIntermediateDirectories: true)
+        return (ns, dir, blobsDir, indexURL)
+    }
+
+    private func loadMediaIndexOnIOQueue(namespace: String, indexURL: URL) -> [String: String] {
+        if let cached = mediaIndexCache[namespace] {
+            return cached
+        }
+        if let data = try? Data(contentsOf: indexURL),
+           let decoded = try? Self.decoder.decode([String: String].self, from: data) {
+            mediaIndexCache[namespace] = decoded
+            return decoded
+        }
+        mediaIndexCache[namespace] = [:]
+        return [:]
+    }
+
+    private func saveMediaIndexOnIOQueue(_ index: [String: String], namespace: String, indexURL: URL) {
+        mediaIndexCache[namespace] = index
+        guard let data = try? Self.encoder.encode(index) else { return }
+        let tmpURL = indexURL.deletingLastPathComponent()
+            .appendingPathComponent(".media_index.\(UUID().uuidString).tmp")
+        do {
+            try data.write(to: tmpURL, options: [])
+            let fm = FileManager.default
+            if fm.fileExists(atPath: indexURL.path) {
+                _ = try? fm.replaceItemAt(indexURL, withItemAt: tmpURL)
+                try? fm.removeItem(at: tmpURL)
+            } else {
+                try fm.moveItem(at: tmpURL, to: indexURL)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: tmpURL)
+            try? data.write(to: indexURL, options: .atomic)
+        }
+    }
+
+    private func cachedMediaFileURLOnIOQueue(forKey key: String, preferredExtension: String) -> URL? {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let stem = Self.stableMediaHash(trimmed)
         let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let direct = mediaCacheDirectory.appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
+        let ctx = currentNamespaceAndMediaDir()
         let fm = FileManager.default
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-rollingRetentionSeconds())
+        let pinnedPaths = pinnedMediaPathsSnapshot()
+
+        // 1. Content-addressed SHA-256 blob index lookup
+        var index = loadMediaIndexOnIOQueue(namespace: ctx.namespace, indexURL: ctx.indexURL)
+        if let blobFilename = index[stem], !blobFilename.isEmpty {
+            let blobURL = ctx.blobsDir.appendingPathComponent(blobFilename)
+            if fm.fileExists(atPath: blobURL.path) {
+                let isPinned = pinnedPaths.contains(blobURL.standardizedFileURL.path)
+                if !isPinned,
+                   let mdate = (try? blobURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+                   mdate < cutoff {
+                    try? fm.removeItem(at: blobURL)
+                    index.removeValue(forKey: stem)
+                    saveMediaIndexOnIOQueue(index, namespace: ctx.namespace, indexURL: ctx.indexURL)
+                } else {
+                    try? fm.setAttributes([.modificationDate: now], ofItemAtPath: blobURL.path)
+                    return blobURL
+                }
+            } else {
+                index.removeValue(forKey: stem)
+                saveMediaIndexOnIOQueue(index, namespace: ctx.namespace, indexURL: ctx.indexURL)
+            }
+        }
+
+        // 2. Backward-compatible fallback to legacy `<keyHash>.<ext>` files directly in mediaCacheDirectory
+        let direct = ctx.dir.appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
         if fm.fileExists(atPath: direct.path) {
-            let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
-            if let mdate = (try? direct.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate), mdate < cutoff {
+            let isPinned = pinnedPaths.contains(direct.standardizedFileURL.path)
+            if !isPinned,
+               let mdate = (try? direct.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+               mdate < cutoff {
                 try? fm.removeItem(at: direct)
                 return nil
             }
-            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: direct.path)
+            try? fm.setAttributes([.modificationDate: now], ofItemAtPath: direct.path)
             return direct
         }
-        if let matches = try? fm.contentsOfDirectory(at: mediaCacheDirectory, includingPropertiesForKeys: nil),
-           let hit = matches.first(where: { $0.deletingPathExtension().lastPathComponent == stem }) {
-            let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
-            if let mdate = (try? hit.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate), mdate < cutoff {
+        if let matches = try? fm.contentsOfDirectory(at: ctx.dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]),
+           let hit = matches.first(where: {
+               $0.lastPathComponent != "blobs" &&
+               $0.lastPathComponent != "media_index.json" &&
+               $0.deletingPathExtension().lastPathComponent == stem
+           }) {
+            let isPinned = pinnedPaths.contains(hit.standardizedFileURL.path)
+            if !isPinned,
+               let mdate = (try? hit.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+               mdate < cutoff {
                 try? fm.removeItem(at: hit)
                 return nil
             }
-            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: hit.path)
+            try? fm.setAttributes([.modificationDate: now], ofItemAtPath: hit.path)
             return hit
         }
         return nil
     }
 
+    private func storeMediaFileOnIOQueue(from sourceURL: URL, forKeys keys: [String], preferredExtension: String) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: sourceURL.path) else { return nil }
+        let normalizedKeys = keys
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !normalizedKeys.isEmpty else { return nil }
+        guard let sha256 = Self.sha256Hex(ofFileAt: sourceURL) else { return nil }
+
+        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let blobFilename = ext.isEmpty ? sha256 : "\(sha256).\(ext)"
+        let ctx = currentNamespaceAndMediaDir()
+        let dest = ctx.blobsDir.appendingPathComponent(blobFilename)
+        let now = Date()
+
+        if fm.fileExists(atPath: dest.path) {
+            try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+        } else {
+            let tmpURL = ctx.blobsDir.appendingPathComponent(".\(blobFilename).\(UUID().uuidString).tmp")
+            do {
+                try fm.copyItem(at: sourceURL, to: tmpURL)
+                // Always stamp fresh mtime so older camera-roll assets aren't immediately evicted.
+                try? fm.setAttributes([.modificationDate: now], ofItemAtPath: tmpURL.path)
+                if fm.fileExists(atPath: dest.path) {
+                    try? fm.removeItem(at: tmpURL)
+                    try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+                } else {
+                    try fm.moveItem(at: tmpURL, to: dest)
+                    try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+                }
+            } catch {
+                try? fm.removeItem(at: tmpURL)
+                guard fm.fileExists(atPath: dest.path) else { return nil }
+                try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+            }
+        }
+
+        var index = loadMediaIndexOnIOQueue(namespace: ctx.namespace, indexURL: ctx.indexURL)
+        for key in normalizedKeys {
+            index[Self.stableMediaHash(key)] = blobFilename
+        }
+        saveMediaIndexOnIOQueue(index, namespace: ctx.namespace, indexURL: ctx.indexURL)
+        pruneRollingCachesOnIOQueue()
+        return dest
+    }
+
+    private func storeMediaDataOnIOQueue(_ data: Data, forKeys keys: [String], preferredExtension: String) -> URL? {
+        guard !data.isEmpty else { return nil }
+        let normalizedKeys = keys
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !normalizedKeys.isEmpty else { return nil }
+
+        let sha256 = Self.sha256Hex(of: data)
+        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let blobFilename = ext.isEmpty ? sha256 : "\(sha256).\(ext)"
+        let ctx = currentNamespaceAndMediaDir()
+        let dest = ctx.blobsDir.appendingPathComponent(blobFilename)
+        let fm = FileManager.default
+        let now = Date()
+
+        if fm.fileExists(atPath: dest.path) {
+            try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+        } else {
+            let tmpURL = ctx.blobsDir.appendingPathComponent(".\(blobFilename).\(UUID().uuidString).tmp")
+            do {
+                try data.write(to: tmpURL, options: [])
+                try? fm.setAttributes([.modificationDate: now], ofItemAtPath: tmpURL.path)
+                if fm.fileExists(atPath: dest.path) {
+                    try? fm.removeItem(at: tmpURL)
+                    try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+                } else {
+                    try fm.moveItem(at: tmpURL, to: dest)
+                    try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+                }
+            } catch {
+                try? fm.removeItem(at: tmpURL)
+                guard fm.fileExists(atPath: dest.path) else { return nil }
+                try? fm.setAttributes([.modificationDate: now], ofItemAtPath: dest.path)
+            }
+        }
+
+        var index = loadMediaIndexOnIOQueue(namespace: ctx.namespace, indexURL: ctx.indexURL)
+        for key in normalizedKeys {
+            index[Self.stableMediaHash(key)] = blobFilename
+        }
+        saveMediaIndexOnIOQueue(index, namespace: ctx.namespace, indexURL: ctx.indexURL)
+        pruneRollingCachesOnIOQueue()
+        return dest
+    }
+
+    public func cachedMediaFileURL(forKey key: String, preferredExtension: String = "bin") -> URL? {
+        ioQueue.sync {
+            self.cachedMediaFileURLOnIOQueue(forKey: key, preferredExtension: preferredExtension)
+        }
+    }
+
+    public func cachedMediaFileURLAsync(forKey key: String, preferredExtension: String = "bin") async -> URL? {
+        await withCheckedContinuation { continuation in
+            ioQueue.async { [weak self] in
+                let hit = self?.cachedMediaFileURLOnIOQueue(forKey: key, preferredExtension: preferredExtension)
+                continuation.resume(returning: hit)
+            }
+        }
+    }
+
     @discardableResult
     public func storeMediaFile(from sourceURL: URL, forKeys keys: [String], preferredExtension: String) -> URL? {
-        guard FileManager.default.fileExists(atPath: sourceURL.path) else { return nil }
-        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var firstDest: URL? = nil
-        let fm = FileManager.default
-        for rawKey in keys {
-            let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !key.isEmpty else { continue }
-            let stem = Self.stableMediaHash(key)
-            let dest = mediaCacheDirectory.appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
-            try? fm.removeItem(at: dest)
-            do {
-                try fm.copyItem(at: sourceURL, to: dest)
-                if firstDest == nil { firstDest = dest }
-            } catch {}
+        ioQueue.sync {
+            self.storeMediaFileOnIOQueue(from: sourceURL, forKeys: keys, preferredExtension: preferredExtension)
         }
-        ioQueue.async { [weak self] in
-            self?.pruneRollingCaches()
+    }
+
+    @discardableResult
+    public func storeMediaFileAsync(from sourceURL: URL, forKeys keys: [String], preferredExtension: String) async -> URL? {
+        await withCheckedContinuation { continuation in
+            ioQueue.async { [weak self] in
+                let saved = self?.storeMediaFileOnIOQueue(from: sourceURL, forKeys: keys, preferredExtension: preferredExtension)
+                continuation.resume(returning: saved)
+            }
         }
-        return firstDest
     }
 
     @discardableResult
     public func storeMediaData(_ data: Data, forKeys keys: [String], preferredExtension: String) -> URL? {
-        guard !data.isEmpty else { return nil }
-        let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var firstDest: URL? = nil
-        for rawKey in keys {
-            let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !key.isEmpty else { continue }
-            let stem = Self.stableMediaHash(key)
-            let dest = mediaCacheDirectory.appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
-            do {
-                try data.write(to: dest, options: .atomic)
-                if firstDest == nil { firstDest = dest }
-            } catch {}
+        ioQueue.sync {
+            self.storeMediaDataOnIOQueue(data, forKeys: keys, preferredExtension: preferredExtension)
         }
-        ioQueue.async { [weak self] in
-            self?.pruneRollingCaches()
+    }
+
+    @discardableResult
+    public func storeMediaDataAsync(_ data: Data, forKeys keys: [String], preferredExtension: String) async -> URL? {
+        await withCheckedContinuation { continuation in
+            ioQueue.async { [weak self] in
+                let saved = self?.storeMediaDataOnIOQueue(data, forKeys: keys, preferredExtension: preferredExtension)
+                continuation.resume(returning: saved)
+            }
         }
-        return firstDest
     }
 
     public func pruneRollingCaches() {
+        ioQueue.async { [weak self] in
+            self?.pruneRollingCachesOnIOQueue()
+        }
+    }
+
+    private func pruneRollingCachesOnIOQueue() {
         pruneSessionFiles(maxCount: 200)
         let fm = FileManager.default
-        let dir = mediaCacheDirectory
-        guard let urls = try? fm.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
+        let ctx = currentNamespaceAndMediaDir()
+        let pinnedPaths = pinnedMediaPathsSnapshot()
         let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
-        var alive: [(url: URL, date: Date, size: Int64)] = []
+
+        var candidates: [URL] = []
+        if let blobURLs = try? fm.contentsOfDirectory(
+            at: ctx.blobsDir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            candidates.append(contentsOf: blobURLs)
+        }
+        if let legacyURLs = try? fm.contentsOfDirectory(
+            at: ctx.dir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for u in legacyURLs where u.lastPathComponent != "blobs" && u.lastPathComponent != "media_index.json" {
+                candidates.append(u)
+            }
+        }
+
+        var aliveUnpinned: [(url: URL, date: Date, size: Int64)] = []
         var totalBytes: Int64 = 0
-        for u in urls {
-            let rv = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        var removedAnyBlob = false
+
+        for u in candidates {
+            let rv = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey])
+            guard rv?.isRegularFile != false else { continue }
             let d = rv?.contentModificationDate ?? .distantPast
             let sz = Int64(rv?.fileSize ?? 0)
+            let isPinned = pinnedPaths.contains(u.standardizedFileURL.path)
+            if isPinned {
+                totalBytes += sz
+                continue
+            }
             if d < cutoff {
                 try? fm.removeItem(at: u)
+                removedAnyBlob = true
             } else {
-                alive.append((u, d, sz))
+                aliveUnpinned.append((u, d, sz))
                 totalBytes += sz
             }
         }
+
         let budget = rollingTotalBudgetBytes()
         if totalBytes > budget {
-            let sorted = alive.sorted { $0.date < $1.date }
+            let sorted = aliveUnpinned.sorted { $0.date < $1.date }
             for item in sorted {
                 guard totalBytes > budget else { break }
                 try? fm.removeItem(at: item.url)
                 totalBytes -= item.size
+                removedAnyBlob = true
+            }
+        }
+
+        // Garbage-collect dangling index mappings whose blob files were evicted.
+        if removedAnyBlob || !loadMediaIndexOnIOQueue(namespace: ctx.namespace, indexURL: ctx.indexURL).isEmpty {
+            var index = loadMediaIndexOnIOQueue(namespace: ctx.namespace, indexURL: ctx.indexURL)
+            let beforeCount = index.count
+            index = index.filter { _, blobFilename in
+                fm.fileExists(atPath: ctx.blobsDir.appendingPathComponent(blobFilename).path)
+            }
+            if index.count != beforeCount {
+                saveMediaIndexOnIOQueue(index, namespace: ctx.namespace, indexURL: ctx.indexURL)
             }
         }
     }
 
-    public func totalLocalCacheBytes() -> Int64 {
+    private func totalLocalCacheBytesOnIOQueue() -> Int64 {
         let fm = FileManager.default
+        let ctx = currentNamespaceAndMediaDir()
         var total: Int64 = 0
-        for sub in [cacheDir.appendingPathComponent("sessions", isDirectory: true), mediaCacheDirectory] {
-            if let urls = try? fm.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
+        for sub in [cacheDir.appendingPathComponent("sessions", isDirectory: true), ctx.dir, ctx.blobsDir] {
+            if let urls = try? fm.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: [.skipsHiddenFiles]) {
                 for u in urls {
-                    total += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                    let rv = try? u.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                    if rv?.isRegularFile != false {
+                        total += Int64(rv?.fileSize ?? 0)
+                    }
                 }
             }
         }
         return total
+    }
+
+    public func totalLocalCacheBytes() -> Int64 {
+        ioQueue.sync {
+            self.totalLocalCacheBytesOnIOQueue()
+        }
+    }
+
+    public func totalLocalCacheBytesAsync() async -> Int64 {
+        await withCheckedContinuation { continuation in
+            ioQueue.async { [weak self] in
+                let total = self?.totalLocalCacheBytesOnIOQueue() ?? 0
+                continuation.resume(returning: total)
+            }
+        }
     }
 
     /// Writes every pending session now (e.g. when the app moves to the background).

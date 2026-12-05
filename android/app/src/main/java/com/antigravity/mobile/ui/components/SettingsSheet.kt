@@ -844,7 +844,7 @@ fun SettingsSheet(
                         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
                             ?.clearActiveLocalCache(context)
                             ?: run {
-                                com.antigravity.mobile.data.service.CacheManager(context).clearAllSessions()
+                                com.antigravity.mobile.data.service.CacheManager.getInstance(context).clearAllSessions()
                                 com.antigravity.mobile.data.service.DocumentCacheManager(context).clearCache()
                                 com.antigravity.mobile.data.service.AIAssistCache.clearStepDetailCache()
                             }
@@ -2300,9 +2300,12 @@ private fun MainSettingsContent(
         // MARK: - 7. 存储 (整体下移一行，放在关于的上面)
         val cacheRetentionDays by prefs.cacheRetentionDaysFlow.collectAsState()
         val mediaCacheMaxMB by prefs.mediaCacheMaxMBFlow.collectAsState()
-        val cacheSizeLabel = remember(localContext, cacheRetentionDays, mediaCacheMaxMB) {
-            val bytes = com.antigravity.mobile.data.service.CacheManager(localContext).totalLocalCacheBytes()
-            android.text.format.Formatter.formatShortFileSize(localContext, bytes)
+        var cacheSizeLabel by remember { mutableStateOf("…") }
+        LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB) {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.antigravity.mobile.data.service.CacheManager.getInstance(localContext).totalLocalCacheBytes()
+            }
+            cacheSizeLabel = android.text.format.Formatter.formatShortFileSize(localContext, bytes)
         }
         var showRetentionMenu by remember { mutableStateOf(false) }
         var showMediaCapMenu by remember { mutableStateOf(false) }
@@ -2346,7 +2349,7 @@ private fun MainSettingsContent(
                                 onClick = {
                                     showRetentionMenu = false
                                     prefs.cacheRetentionDays = days
-                                    com.antigravity.mobile.data.service.CacheManager(localContext).pruneRollingCaches(days, mediaCacheMaxMB)
+                                    com.antigravity.mobile.data.service.CacheManager.getInstance(localContext).pruneRollingCaches(days, mediaCacheMaxMB)
                                 }
                             )
                         }
@@ -2379,7 +2382,7 @@ private fun MainSettingsContent(
                                 onClick = {
                                     showMediaCapMenu = false
                                     prefs.mediaCacheMaxMB = mb
-                                    com.antigravity.mobile.data.service.CacheManager(localContext).pruneRollingCaches(cacheRetentionDays, mb)
+                                    com.antigravity.mobile.data.service.CacheManager.getInstance(localContext).pruneRollingCaches(cacheRetentionDays, mb)
                                 }
                             )
                         }

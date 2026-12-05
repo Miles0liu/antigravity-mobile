@@ -1,6 +1,75 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import CryptoKit
+import ImageIO
+
+private final class DraftImageThumbnailCache: @unchecked Sendable {
+    static let shared = DraftImageThumbnailCache()
+    private let cache = NSCache<NSString, UIImage>()
+
+    private init() {
+        cache.countLimit = 48
+        cache.totalCostLimit = 24 * 1024 * 1024
+    }
+
+    func thumbnail(for data: Data, maxPixelSize: Int) -> UIImage? {
+        thumbnailWithHash(for: data, maxPixelSize: maxPixelSize)?.image
+    }
+
+    func thumbnailWithHash(for data: Data, maxPixelSize: Int) -> (image: UIImage, sha256: String)? {
+        let digest = SHA256.hash(data: data)
+        let fullHex = digest.map { String(format: "%02x", $0) }.joined()
+        let key = "\(fullHex.prefix(16)):\(data.count):\(maxPixelSize)" as NSString
+        if let hit = cache.object(forKey: key) {
+            return (hit, fullHex)
+        }
+        let decoded: UIImage?
+        if let src = CGImageSourceCreateWithData(data as CFData, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            if let cgImg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) {
+                decoded = UIImage(cgImage: cgImg)
+            } else {
+                decoded = UIImage(data: data)
+            }
+        } else {
+            decoded = UIImage(data: data)
+        }
+        if let decoded {
+            let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
+            cache.setObject(decoded, forKey: key, cost: max(1, cost))
+            return (decoded, fullHex)
+        }
+        return nil
+    }
+}
+
+/// Isolated lightweight upload indicator overlay on draft image thumbnails; subscribes only inside the
+/// thumbnail leaf so uploading state transitions never invalidate the composer text input view.
+private struct DraftImageUploadBadgeView: View {
+    let sha256: String
+    @ObservedObject private var draftSync = RoamingDraftSyncManager.shared
+
+    var body: some View {
+        if draftSync.uploadingImageHashes.contains(sha256) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black.opacity(0.38))
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(.white)
+                    .scaleEffect(0.7)
+            }
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+    }
+}
 
 extension ChatView {
     /// 悬浮在输入栏顶部横线上方、覆盖在会话界面底部的斜杠命令/技能选择气泡弹窗
@@ -76,19 +145,23 @@ extension ChatView {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                                if let uiImage = UIImage(data: data) {
+                                if let thumb = DraftImageThumbnailCache.shared.thumbnailWithHash(for: data, maxPixelSize: 204) {
                                     ZStack(alignment: .topTrailing) {
                                         Button {
                                             isInputFocused = false
                                             let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
                                             previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
                                         } label: {
-                                            Image(uiImage: uiImage)
+                                            Image(uiImage: thumb.image)
                                                 .resizable()
                                                 .scaledToFill()
                                                 .frame(width: 68, height: 68)
                                                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                                                 .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                                .overlay(
+                                                    DraftImageUploadBadgeView(sha256: thumb.sha256)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                                )
                                                 .overlay(
                                                     RoundedRectangle(cornerRadius: 13, style: .continuous)
                                                         .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
@@ -568,7 +641,7 @@ private struct ChatFloatingSlashPopupHost: View {
 
 private struct ChatComposerActionButton: View {
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     let compact: Bool
     let hasSendableDraft: Bool
@@ -875,7 +948,7 @@ private struct ChatContextualTopStripHost: View {
 
 private struct ChatComposerBottomTrailingCluster: View {
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     let onSend: () -> Void
     let onCancel: () -> Void
@@ -1097,16 +1170,20 @@ private struct ChatExpandedAttachmentStrip: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                                if let uiImage = UIImage(data: data) {
+                                if let thumb = DraftImageThumbnailCache.shared.thumbnailWithHash(for: data, maxPixelSize: 162) {
                                     ZStack(alignment: .topTrailing) {
                                         Button {
                                             onPreviewImageAt(index)
                                         } label: {
-                                            Image(uiImage: uiImage)
+                                            Image(uiImage: thumb.image)
                                                 .resizable()
                                                 .scaledToFill()
                                                 .frame(width: 54, height: 54)
                                                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                                .overlay(
+                                                    DraftImageUploadBadgeView(sha256: thumb.sha256)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                                )
                                                 .overlay(
                                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                                                         .stroke(Color.primary.opacity(0.16), lineWidth: 0.8)
@@ -1184,7 +1261,7 @@ private struct ChatExpandedAttachmentStrip: View {
 private struct ChatExpandedComposerOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var viewModel: ChatViewModel
-    @ObservedObject var voiceCall: VoiceCallManager
+    var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool

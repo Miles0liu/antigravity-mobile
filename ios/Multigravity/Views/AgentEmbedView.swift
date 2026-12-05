@@ -26,6 +26,18 @@ public final class AgentEmbedCache: @unchecked Sendable {
     }
 }
 
+// MARK: - Pending Embed Send Confirmation
+
+private struct AgentEmbedPendingSendPrompt: Identifiable {
+    let id = UUID()
+    let text: String
+    let resolve: @MainActor (Bool) -> Void
+
+    var previewText: String {
+        text.count > 280 ? String(text.prefix(280)) + "…" : text
+    }
+}
+
 // MARK: - AgentEmbedView
 
 public struct AgentEmbedView: View {
@@ -34,6 +46,8 @@ public struct AgentEmbedView: View {
     @State private var htmlContent: String? = nil
     @State private var isLoading: Bool = false
     @State private var errorMessage: String? = nil
+    @State private var rendererCrashed: Bool = false
+    @State private var pendingSendPrompt: AgentEmbedPendingSendPrompt? = nil
     @State private var embedHeight: CGFloat = 340
     @State private var detectedTitle: String? = nil
     @State private var isFullscreen: Bool = false
@@ -85,6 +99,7 @@ public struct AgentEmbedView: View {
                 Button(action: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     AgentEmbedCache.shared.remove(for: src)
+                    rendererCrashed = false
                     reloadKey += 1
                     Task {
                         await loadHtmlContent()
@@ -157,6 +172,34 @@ public struct AgentEmbedView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 140)
                     .background(Color(uiColor: .secondarySystemBackground).opacity(0.3))
+                } else if rendererCrashed {
+                    VStack(alignment: .center, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 14))
+                                .foregroundColor(.orange)
+                            Text("页面渲染进程已中断")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(.primary)
+                        }
+                        Button(action: {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            rendererCrashed = false
+                            reloadKey += 1
+                        }) {
+                            Text("重新加载")
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 5)
+                                .background(Color.indigo.opacity(0.12))
+                                .foregroundColor(.indigo)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 140)
+                    .background(Color(uiColor: .secondarySystemBackground).opacity(0.3))
                 } else if let html = htmlContent {
                     AgentEmbedWebView(
                         htmlContent: html,
@@ -178,6 +221,15 @@ public struct AgentEmbedView: View {
                                     self.detectedTitle = title
                                 }
                             }
+                        },
+                        onProcessTerminated: {
+                            self.rendererCrashed = true
+                        },
+                        onRequestSendMessage: { text, completion in
+                            if let previous = self.pendingSendPrompt {
+                                previous.resolve(false)
+                            }
+                            self.pendingSendPrompt = AgentEmbedPendingSendPrompt(text: text, resolve: completion)
                         }
                     )
                     .frame(height: embedHeight)
@@ -237,6 +289,37 @@ public struct AgentEmbedView: View {
                     embedSrc: src,
                     boundCascadeId: currentCascadeId ?? ""
                 )
+            }
+        }
+        .alert(
+            String(localized: "交互组件请求发送消息"),
+            isPresented: Binding(
+                get: { pendingSendPrompt != nil },
+                set: { presented in
+                    if !presented, let pending = pendingSendPrompt {
+                        pendingSendPrompt = nil
+                        pending.resolve(false)
+                    }
+                }
+            )
+        ) {
+            Button(String(localized: "取消"), role: .cancel) {
+                let pending = pendingSendPrompt
+                pendingSendPrompt = nil
+                pending?.resolve(false)
+            }
+            Button(String(localized: "允许发送")) {
+                let pending = pendingSendPrompt
+                pendingSendPrompt = nil
+                pending?.resolve(true)
+            }
+        } message: {
+            Text(pendingSendPrompt?.previewText ?? "")
+        }
+        .onDisappear {
+            if let pending = pendingSendPrompt {
+                pendingSendPrompt = nil
+                pending.resolve(false)
             }
         }
     }
@@ -339,6 +422,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
     public let boundCascadeId: String
     public var onHeightChange: ((CGFloat) -> Void)? = nil
     public var onTitleDetected: ((String?) -> Void)? = nil
+    public var onProcessTerminated: (() -> Void)? = nil
+    public var onRequestSendMessage: ((String, @escaping @MainActor (Bool) -> Void) -> Void)? = nil
     
     public init(
         htmlContent: String,
@@ -348,7 +433,9 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         embedSrc: String = "",
         boundCascadeId: String = "",
         onHeightChange: ((CGFloat) -> Void)? = nil,
-        onTitleDetected: ((String?) -> Void)? = nil
+        onTitleDetected: ((String?) -> Void)? = nil,
+        onProcessTerminated: (() -> Void)? = nil,
+        onRequestSendMessage: ((String, @escaping @MainActor (Bool) -> Void) -> Void)? = nil
     ) {
         self.htmlContent = htmlContent
         self.isDark = isDark
@@ -358,6 +445,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         self.boundCascadeId = boundCascadeId
         self.onHeightChange = onHeightChange
         self.onTitleDetected = onTitleDetected
+        self.onProcessTerminated = onProcessTerminated
+        self.onRequestSendMessage = onRequestSendMessage
     }
     
     public func makeCoordinator() -> Coordinator {
@@ -485,6 +574,13 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             disableZoomGestures()
         }
 
+        public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            DiagnosticLogStore.shared.record(tag: "WebView", message: "AgentEmbed web content process terminated", level: "WARN")
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onProcessTerminated?()
+            }
+        }
+
         @MainActor
         public func webView(
             _ webView: WKWebView,
@@ -574,7 +670,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                         body,
                         webView: self.webView,
                         embedSrc: self.parent.embedSrc,
-                        boundCascadeId: self.parent.boundCascadeId
+                        boundCascadeId: self.parent.boundCascadeId,
+                        onRequestSendMessage: self.parent.onRequestSendMessage
                     )
                 }
             }
@@ -623,7 +720,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             _ body: [String: Any],
             webView: WKWebView?,
             embedSrc: String,
-            boundCascadeId: String
+            boundCascadeId: String,
+            onRequestSendMessage: ((String, @escaping @MainActor (Bool) -> Void) -> Void)?
         ) {
             let activeScheme = webView?.url?.scheme?.lowercased() ?? "about"
             guard activeScheme.isEmpty || activeScheme == "about" else { return }
@@ -642,12 +740,22 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "No active conversation bound")
                     return
                 }
-                Task { @MainActor in
-                    do {
-                        try await APIClient.shared.sendMessage(cascadeId: cid, text: text, baseURL: gwUrl)
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true)
-                    } catch {
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
+                guard let confirmHandler = onRequestSendMessage else {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "User confirmation required")
+                    return
+                }
+                confirmHandler(text) { [weak webView] approved in
+                    guard approved else {
+                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "User cancelled sendMessage")
+                        return
+                    }
+                    Task { @MainActor in
+                        do {
+                            try await APIClient.shared.sendMessage(cascadeId: cid, text: text, baseURL: gwUrl)
+                            postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true)
+                        } catch {
+                            postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
+                        }
                     }
                 }
             case "callServerTool", "tools/call":
@@ -736,6 +844,8 @@ public struct AgentEmbedFullscreenViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var reloadKey: Int = 0
+    @State private var rendererCrashed: Bool = false
+    @State private var pendingSendPrompt: AgentEmbedPendingSendPrompt? = nil
     
     public init(
         htmlContent: String,
@@ -753,17 +863,60 @@ public struct AgentEmbedFullscreenViewer: View {
     
     public var body: some View {
         NavigationStack {
-            AgentEmbedWebView(
-                htmlContent: htmlContent,
-                isDark: colorScheme == .dark,
-                baseURL: URL(string: "about:blank"),
-                reloadKey: reloadKey,
-                embedSrc: embedSrc,
-                boundCascadeId: boundCascadeId,
-                onHeightChange: nil,
-                onTitleDetected: nil
-            )
-            .background(Color(uiColor: .systemBackground))
+            ZStack {
+                AgentEmbedWebView(
+                    htmlContent: htmlContent,
+                    isDark: colorScheme == .dark,
+                    baseURL: URL(string: "about:blank"),
+                    reloadKey: reloadKey,
+                    embedSrc: embedSrc,
+                    boundCascadeId: boundCascadeId,
+                    onHeightChange: nil,
+                    onTitleDetected: nil,
+                    onProcessTerminated: {
+                        rendererCrashed = true
+                    },
+                    onRequestSendMessage: { text, completion in
+                        if let previous = pendingSendPrompt {
+                            previous.resolve(false)
+                        }
+                        pendingSendPrompt = AgentEmbedPendingSendPrompt(text: text, resolve: completion)
+                    }
+                )
+                .background(Color(uiColor: .systemBackground))
+
+                if rendererCrashed {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 28))
+                            .foregroundColor(.orange)
+                        Text("页面渲染进程已中断")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            rendererCrashed = false
+                            reloadKey += 1
+                        } label: {
+                            Text("重新加载")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background(Color.indigo.opacity(0.14))
+                                .foregroundColor(.indigo)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(24)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 0.8)
+                    )
+                    .padding()
+                }
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -777,11 +930,43 @@ public struct AgentEmbedFullscreenViewer: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        rendererCrashed = false
                         reloadKey += 1
                     }) {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 14))
                     }
+                }
+            }
+            .alert(
+                String(localized: "交互组件请求发送消息"),
+                isPresented: Binding(
+                    get: { pendingSendPrompt != nil },
+                    set: { presented in
+                        if !presented, let pending = pendingSendPrompt {
+                            pendingSendPrompt = nil
+                            pending.resolve(false)
+                        }
+                    }
+                )
+            ) {
+                Button(String(localized: "取消"), role: .cancel) {
+                    let pending = pendingSendPrompt
+                    pendingSendPrompt = nil
+                    pending?.resolve(false)
+                }
+                Button(String(localized: "允许发送")) {
+                    let pending = pendingSendPrompt
+                    pendingSendPrompt = nil
+                    pending?.resolve(true)
+                }
+            } message: {
+                Text(pendingSendPrompt?.previewText ?? "")
+            }
+            .onDisappear {
+                if let pending = pendingSendPrompt {
+                    pendingSendPrompt = nil
+                    pending.resolve(false)
                 }
             }
         }
@@ -790,18 +975,24 @@ public struct AgentEmbedFullscreenViewer: View {
 
 // MARK: - Shared Antigravity Generative UI HTML Theme Helper
 
-internal enum AntigravityHTMLRenderMode {
+nonisolated internal enum AntigravityHTMLRenderMode: Sendable {
     case inlineEmbed
     case standalone
 }
 
-internal struct AntigravityPreparedHTML {
+nonisolated internal struct AntigravityPreparedHTML: Sendable {
     let html: String
     let isGenerativeUI: Bool
 }
 
 internal enum AntigravityHTMLThemeHelper {
-    static let styleElementID = "antigravity-theme-vars"
+    nonisolated static let styleElementID = "antigravity-theme-vars"
+
+    /// Strict Content-Security-Policy matching Web PWA's sandboxed HTML viewer:
+    /// blocks all network exfiltration (`connect-src 'none'`), subframes (`frame-src 'none'`),
+    /// objects, base-uri hijacking, and form submissions, while permitting inline generative UI
+    /// scripts/styles, Antigravity's Tailwind runtime, and inline data:/blob: images/fonts/media.
+    nonisolated static let strictCSPMetaTag = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">"#
 
     static func darkBackgroundUIColor(isDark: Bool) -> UIColor {
         isDark
@@ -811,7 +1002,7 @@ internal enum AntigravityHTMLThemeHelper {
 
     /// Detects whether an HTML document relies on Antigravity Generative UI host-injected theme variables
     /// (and is not a self-styled Marp slide deck or a page that already defines its own :root palette).
-    static func usesAntigravityTheme(_ html: String) -> Bool {
+    nonisolated static func usesAntigravityTheme(_ html: String) -> Bool {
         let lower = html.lowercased()
         if lower.contains("data-marpit-svg") || lower.contains("bespoke-marp") || lower.contains("marpit") {
             return false
@@ -853,7 +1044,7 @@ internal enum AntigravityHTMLThemeHelper {
     }
 
     /// Builds the CSS text inside `<style id="antigravity-theme-vars">`.
-    static func themeCSSBody(isDark: Bool, mode: AntigravityHTMLRenderMode, includeContainerTheme: Bool) -> String {
+    nonisolated static func themeCSSBody(isDark: Bool, mode: AntigravityHTMLRenderMode, includeContainerTheme: Bool) -> String {
         let paletteDark = includeContainerTheme ? isDark : false
         let vars = """
         :root {
@@ -968,7 +1159,7 @@ internal enum AntigravityHTMLThemeHelper {
         """
     }
 
-    static func prepareStandaloneHTML(_ html: String, isDark: Bool) -> AntigravityPreparedHTML {
+    nonisolated static func prepareStandaloneHTML(_ html: String, isDark: Bool) -> AntigravityPreparedHTML {
         let isGenUI = usesAntigravityTheme(html)
         let styleTag = "<style id=\"\(styleElementID)\">\n\(themeCSSBody(isDark: isDark, mode: .standalone, includeContainerTheme: isGenUI))\n</style>"
         let hasViewport = html.range(
@@ -981,13 +1172,13 @@ internal enum AntigravityHTMLThemeHelper {
         if isGenUI {
             modified = applyHtmlRootThemeClass(modified, isDark: isDark)
         }
-        let injection = [viewportTag, styleTag].filter { !$0.isEmpty }.joined(separator: "\n")
+        let injection = [strictCSPMetaTag, viewportTag, styleTag].filter { !$0.isEmpty }.joined(separator: "\n")
         modified = injectIntoHead(modified, injection: injection, rootThemeClass: isGenUI ? (isDark ? "dark" : "light") : nil)
         return AntigravityPreparedHTML(html: modified, isGenerativeUI: isGenUI)
     }
 
     /// Safely adds `dark` or `light` ONLY to the opening `<html ...>` tag without touching descendant `class="..."` attributes.
-    static func applyHtmlRootThemeClass(_ html: String, isDark: Bool) -> String {
+    nonisolated static func applyHtmlRootThemeClass(_ html: String, isDark: Bool) -> String {
         let darkClass = isDark ? "dark" : "light"
         let oppositeClass = isDark ? "light" : "dark"
         guard let htmlTagRegex = try? NSRegularExpression(pattern: #"<html\b([^>]*)>"#, options: [.caseInsensitive]) else {
@@ -1026,7 +1217,7 @@ internal enum AntigravityHTMLThemeHelper {
 
     /// Inserts `injection` at the beginning of `<head>` (right after `<meta charset=...>` if immediately present,
     /// preserving HTML5 1024-byte charset prescan while staying before page `<style>`/`<script>` tags).
-    static func injectIntoHead(_ html: String, injection: String, rootThemeClass: String?) -> String {
+    nonisolated static func injectIntoHead(_ html: String, injection: String, rootThemeClass: String?) -> String {
         let block = "\n\(injection)\n"
         if let headRegex = try? NSRegularExpression(pattern: #"<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?"#, options: [.caseInsensitive]),
            let match = headRegex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..<html.endIndex, in: html)),
@@ -1135,7 +1326,7 @@ private enum AgentEmbedHTMLBuilder {
         
         let darkClass = isDark ? "dark" : "light"
         modified = AntigravityHTMLThemeHelper.applyHtmlRootThemeClass(modified, isDark: isDark)
-        let injections = viewportMeta + "\n" + themeCSS + "\n" + reporterScript
+        let injections = [AntigravityHTMLThemeHelper.strictCSPMetaTag, viewportMeta, themeCSS, reporterScript].joined(separator: "\n")
         return AntigravityHTMLThemeHelper.injectIntoHead(modified, injection: injections, rootThemeClass: darkClass)
     }
 }

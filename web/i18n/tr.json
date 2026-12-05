@@ -2894,7 +2894,10 @@
     "正在解析对话内容…": "Mesajlar ayrıştırılıyor…",
     "正在同步上下文信息…": "Bağlam bilgileri eşitleniyor…",
     "未读": "Okunmadı",
-    "正在加载归档会话…": "Arşivlenmiş sohbetler yükleniyor…"
+    "正在加载归档会话…": "Arşivlenmiş sohbetler yükleniyor…",
+    "用时 %s": "%s sürdü",
+    "复制时间": "Zamanı kopyala",
+    "已复制时间": "Zaman kopyalandı"
   },
   "rules": [
     [

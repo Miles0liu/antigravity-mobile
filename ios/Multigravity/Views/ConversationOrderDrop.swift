@@ -275,6 +275,12 @@ struct FolderDragCollapseInstaller: UIViewRepresentable {
                 detach()
                 return
             }
+            if let cv = attachedCollectionView,
+               cv.window != nil,
+               (probe.window == nil || cv.window === probe.window),
+               cv.dragDelegate === proxy {
+                return
+            }
             guard let cv = findTargetCollectionView(from: probe) else { return }
             if attachedCollectionView !== cv {
                 detach()
@@ -478,6 +484,8 @@ final class NativeWorkspaceDrawerPresenter: NSObject, UIGestureRecognizerDelegat
 
     private weak var attachedHostView: UIView?
     private weak var attachedOverlayParent: UIView?
+    private var lastLayoutBounds: CGRect = .zero
+    private var lastLayoutWidth: CGFloat = 0
     private var edgeRecognizer: LeftEdgeDrawerPanRecognizer?
     private var closePanRecognizer: UIPanGestureRecognizer?
     private var closeDragStartProgress: CGFloat = 1.0
@@ -565,6 +573,8 @@ final class NativeWorkspaceDrawerPresenter: NSObject, UIGestureRecognizerDelegat
         tableView = nil
         attachedHostView = nil
         attachedOverlayParent = nil
+        lastLayoutBounds = .zero
+        lastLayoutWidth = 0
         isPresented = false
         isDragging = false
         progress = 0
@@ -584,6 +594,8 @@ final class NativeWorkspaceDrawerPresenter: NSObject, UIGestureRecognizerDelegat
             overlay.removeFromSuperview()
             overlay.frame = targetParent.bounds
             targetParent.addSubview(overlay)
+            lastLayoutBounds = .zero
+            lastLayoutWidth = 0
         }
         attachedOverlayParent = targetParent
     }
@@ -846,6 +858,13 @@ final class NativeWorkspaceDrawerPresenter: NSObject, UIGestureRecognizerDelegat
         let bounds = parentView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
         let width = min(drawerWidth, max(240, floor(bounds.width * 0.84)))
+        if lastLayoutBounds == bounds,
+           abs(lastLayoutWidth - width) < 0.5,
+           overlay.frame == bounds {
+            return
+        }
+        lastLayoutBounds = bounds
+        lastLayoutWidth = width
         if overlay.frame != bounds {
             overlay.frame = bounds
         }

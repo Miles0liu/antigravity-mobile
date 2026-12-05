@@ -87,6 +87,20 @@ extension MessageBubbleView {
         }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu {
+            if let tsHeader = MessageTimestampFormatter.fullMenuHeader(
+                for: message.timestamp,
+                isAgent: false,
+                durationMs: nil,
+                previousTimestamp: previousTimestamp
+            ) {
+                Section(tsHeader) {
+                    Button {
+                        copyWholeText(tsHeader)
+                    } label: {
+                        Label("复制时间", systemImage: "clock")
+                    }
+                }
+            }
             Section {
                 if isScheduledTaskMessage {
                     Button {
@@ -440,9 +454,16 @@ private struct UserAsyncImageBubbleView: View {
             hasFailed = false
             return
         }
-        if let localMediaURL = CacheManager.shared.cachedMediaFileURL(forKey: fullURL.absoluteString, preferredExtension: "jpg")
-            ?? CacheManager.shared.cachedMediaFileURL(forKey: targetURL.absoluteString, preferredExtension: "jpg"),
-           let localData = try? Data(contentsOf: localMediaURL),
+        let fullKey = fullURL.absoluteString
+        let targetKey = targetURL.absoluteString
+        let localMediaURL: URL?
+        if let hit = await CacheManager.shared.cachedMediaFileURLAsync(forKey: fullKey, preferredExtension: "jpg") {
+            localMediaURL = hit
+        } else {
+            localMediaURL = await CacheManager.shared.cachedMediaFileURLAsync(forKey: targetKey, preferredExtension: "jpg")
+        }
+        if let localMediaURL,
+           let localData = await Task.detached(priority: .userInitiated, operation: { try? Data(contentsOf: localMediaURL) }).value,
            let decoded = await MarkdownImageCache.decodeOffMainThread(data: localData) {
             guard !Task.isCancelled else { return }
             MarkdownImageCache.shared.insert(decoded, for: targetURL)
@@ -475,7 +496,10 @@ private struct UserAsyncImageBubbleView: View {
             if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
                 guard !Task.isCancelled else { return }
                 let ext = targetURL.pathExtension.isEmpty ? "jpg" : targetURL.pathExtension
-                CacheManager.shared.storeMediaData(data, forKeys: [targetURL.absoluteString, fullURL.absoluteString], preferredExtension: ext)
+                let keysToCache = [targetURL.absoluteString, fullURL.absoluteString]
+                Task.detached(priority: .utility) {
+                    _ = await CacheManager.shared.storeMediaDataAsync(data, forKeys: keysToCache, preferredExtension: ext)
+                }
                 MarkdownImageCache.shared.insert(decoded, for: targetURL)
                 uiImage = decoded
                 hasLoadedRemote = true

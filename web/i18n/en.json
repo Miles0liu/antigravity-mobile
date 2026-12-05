@@ -2894,7 +2894,10 @@
     "正在解析对话内容…": "Parsing messages…",
     "正在同步上下文信息…": "Syncing context metadata…",
     "未读": "Unread",
-    "正在加载归档会话…": "Loading archived chats…"
+    "正在加载归档会话…": "Loading archived chats…",
+    "用时 %s": "Took %s",
+    "复制时间": "Copy time",
+    "已复制时间": "Time copied"
   },
   "rules": [
     [

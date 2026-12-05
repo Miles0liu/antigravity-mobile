@@ -93,7 +93,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -979,7 +984,7 @@ fun ChatScreen(
     val voicePrefs = remember { viewModel.prefs ?: com.antigravity.mobile.data.service.PreferencesManager(context.applicationContext) }
     val audioRecorder = remember { AudioRecorderManager(context.applicationContext) }
     val isRecordingAudio by audioRecorder.isRecording.collectAsState()
-    val voiceCall = remember { VoiceCallManager(context.applicationContext) }
+    val voiceCall = remember { VoiceCallManager.getInstance(context.applicationContext) }
     val isInVoiceCall by voiceCall.isInCall.collectAsState()
     var showVoiceTroubleshootBubble by remember { mutableStateOf(false) }
 
@@ -1290,6 +1295,7 @@ fun ChatScreen(
     DisposableEffect(Unit) {
         onDispose {
             audioRecorder.cancelRecording()
+            voiceCall.onCascadeBound = null
             voiceCall.endCall()
             dictationManager.stop()
             narrationPlayer.stop()
@@ -1886,36 +1892,58 @@ fun ChatScreen(
         }
     }
 
-    // Phase 5: 键盘逐帧上推时实时锁定贴底，消除“键盘先盖住消息再慢一拍补滚”的割裂感
-    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-    var lastImeBottomPx by remember(cascadeId) { mutableIntStateOf(0) }
-    LaunchedEffect(imeBottomPx) {
-        val delta = imeBottomPx - lastImeBottomPx
-        lastImeBottomPx = imeBottomPx
-        if (delta > 0 && hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
-            val total = listState.layoutInfo.totalItemsCount
-            if (total > 0) {
-                isProgrammaticScrolling = true
-                try {
-                    listState.scrollToItem(total - 1, Int.MAX_VALUE)
-                } finally {
-                    isProgrammaticScrolling = false
+    // Phase 5: 将 WindowInsets.ime.getBottom 移入 snapshotFlow，避免键盘动画期间每帧触发 ChatScreen 根重组；
+    // 同时对上推 (delta > 0) 与收起回落 (delta < 0) 均做对称贴底/校准，且不与 isInputFocused 强耦合。
+    val imeInsets = WindowInsets.ime
+    val imeDensity = LocalDensity.current
+    LaunchedEffect(cascadeId) {
+        var lastImeBottomPx = imeInsets.getBottom(imeDensity)
+        var shrinkSettleJob: Job? = null
+        snapshotFlow { imeInsets.getBottom(imeDensity) }.collect { imeBottomPx ->
+            val delta = imeBottomPx - lastImeBottomPx
+            lastImeBottomPx = imeBottomPx
+            if (delta == 0) return@collect
+            if (!hasInitiallyAligned || preserveScrollOnReturn || hasUserInteracted) return@collect
+            if (delta > 0) {
+                shrinkSettleJob?.cancel()
+                if (!listState.isScrollInProgress) {
+                    val total = listState.layoutInfo.totalItemsCount
+                    if (total > 0) {
+                        isProgrammaticScrolling = true
+                        try {
+                            listState.scrollToItem(total - 1, Int.MAX_VALUE)
+                        } finally {
+                            isProgrammaticScrolling = false
+                        }
+                    }
+                }
+            } else {
+                shrinkSettleJob?.cancel()
+                shrinkSettleJob = launch {
+                    delay(if (imeBottomPx == 0) 140L else 220L)
+                    if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
+                        performAdaptiveCardScroll(resetUserInteraction = false)
+                    }
                 }
             }
         }
     }
 
-    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘弹出时，仅在未手动翻看历史时贴底校准
+    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘显隐切换时，仅在未手动翻看历史时贴底校准；
+    // 键盘收起校准与 isInputFocused 解耦，防止光标保留在输入框时收起键盘留白未校准。
+    var wasImeVisible by remember(cascadeId) { mutableStateOf(isImeVisible) }
     LaunchedEffect(isInputFocused, isImeVisible) {
+        val prevImeVisible = wasImeVisible
+        wasImeVisible = isImeVisible
         if (preserveScrollOnReturn) {
             // 从子页面返回时保持原位置，不做贴底
-        } else if (isInputFocused || isImeVisible) {
+        } else if (prevImeVisible && !isImeVisible && hasInitiallyAligned) {
+            // 键盘收起并恢复完整视口高度后，无论输入框是否仍保持焦点，都做底部对齐校准
+            delay(200)
             if (!hasUserInteracted) {
                 performAdaptiveCardScroll(resetUserInteraction = false)
             }
-        } else if (hasInitiallyAligned) {
-            // 键盘完全收起并恢复完整视口高度后，做底部对齐校准，消除悬空留白
-            delay(280)
+        } else if (isInputFocused || isImeVisible) {
             if (!hasUserInteracted) {
                 performAdaptiveCardScroll(resetUserInteraction = false)
             }
@@ -2951,10 +2979,84 @@ fun ChatScreen(
                             val topFloatingClearance = if (
                                 useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true)
                             ) 46.dp else 8.dp
+                            val tsDensity = LocalDensity.current
+                            val tsMaxRevealPx = remember(tsDensity) { with(tsDensity) { 82.dp.toPx() } }
+                            val tsEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 44.dp.toPx() } }
+                            val tsTouchSlopPx = remember(tsDensity) { with(tsDensity) { 10.dp.toPx() } }
+                            val tsRevealPxState = remember { mutableFloatStateOf(0f) }
+                            var tsSpringJob by remember { mutableStateOf<Job?>(null) }
+                            val sharedTSMap = remember(sharedPrefixMessages) {
+                                buildMessageTimestampDecorations(sharedPrefixMessages)
+                            }
+                            val branchTSMap = remember(branchOnlyMessages) {
+                                buildMessageTimestampDecorations(branchOnlyMessages)
+                            }
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .pointerInput(tsMaxRevealPx, tsEdgeGuardPx) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            if (down.position.x < tsEdgeGuardPx) return@awaitEachGesture
+                                            var totalDx = 0f
+                                            var totalDy = 0f
+                                            var axisDecided = 0 // 0=none, 1=horizontal-left, -1=other
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: event.changes.firstOrNull()
+                                                    ?: break
+                                                if (!change.pressed) {
+                                                    if (axisDecided == 1 && tsRevealPxState.floatValue > 0.5f) {
+                                                        val startVal = tsRevealPxState.floatValue
+                                                        tsSpringJob?.cancel()
+                                                        tsSpringJob = coroutineScope.launch {
+                                                            Animatable(startVal).animateTo(
+                                                                targetValue = 0f,
+                                                                animationSpec = spring(
+                                                                    dampingRatio = 0.85f,
+                                                                    stiffness = Spring.StiffnessMediumLow
+                                                                )
+                                                            ) {
+                                                                tsRevealPxState.floatValue = value
+                                                            }
+                                                        }
+                                                    }
+                                                    break
+                                                }
+                                                if (change.isConsumed && axisDecided != 1) {
+                                                    axisDecided = -1
+                                                    break
+                                                }
+                                                val delta = change.positionChange()
+                                                totalDx += delta.x
+                                                totalDy += delta.y
+                                                if (axisDecided == 0) {
+                                                    val absX = kotlin.math.abs(totalDx)
+                                                    val absY = kotlin.math.abs(totalDy)
+                                                    if (absX > tsTouchSlopPx || absY > tsTouchSlopPx) {
+                                                        if (totalDx < -tsTouchSlopPx && absX > absY * 1.4f) {
+                                                            axisDecided = 1
+                                                            tsSpringJob?.cancel()
+                                                        } else {
+                                                            axisDecided = -1
+                                                            break
+                                                        }
+                                                    }
+                                                }
+                                                if (axisDecided == 1) {
+                                                    change.consume()
+                                                    val raw = (-totalDx).coerceAtLeast(0f)
+                                                    tsRevealPxState.floatValue = if (raw <= tsMaxRevealPx) {
+                                                        raw
+                                                    } else {
+                                                        tsMaxRevealPx + (raw - tsMaxRevealPx) * 0.22f
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     .nestedScroll(userScrollInterruptConnection)
                                     .alpha(listJumpAlpha),
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topFloatingClearance, bottom = 8.dp),
@@ -3036,28 +3138,48 @@ fun ChatScreen(
                                         sharedPrefixMessages,
                                         key = { "shared_${if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"}" }
                                     ) { sharedMsg ->
-                                        Box(modifier = Modifier.fillMaxWidth().alpha(0.82f)) {
-                                            MessageBubble(
-                                                message = sharedMsg,
-                                                isActiveToolBatch = false,
-                                                isActivePlan = false,
-                                                isScheduledTaskPrompt = uiState.isScheduledTaskPromptMessage(sharedMsg),
-                                                onPlanClick = stableOnPlanClick,
-                                                urlResolver = stableUrlResolver,
-                                                onImageClick = stableOnImageClick,
-                                                onImageGroupClick = stableOnImageGroupClick,
-                                                onSubagentClick = openSubagent,
-                                                onStopWorkflow = stableOnStopWorkflow,
-                                                onSelectWorkflowSubagent = stableOnSelectWorkflowSubagent,
-                                                onForkClick = stableOnForkClick,
-                                                onNarrateClick = stableOnNarrateClick,
-                                                onAskBtwClick = stableOnAskBtwClick,
-                                                onCompactClick = stableOnCompactClick,
-                                                onStartNewSessionClick = onStartNewSession,
-                                                onUndoClick = null,
-                                                onExportMarkdownClick = stableOnExportMarkdownClick,
-                                                shareContextProvider = stableShareContextProvider
-                                            )
+                                        val sharedTS = sharedTSMap[sharedMsg.id]
+                                        Column(modifier = Modifier.fillMaxWidth().alpha(0.82f)) {
+                                            sharedTS?.divider?.let { divText ->
+                                                MessageTimeDividerPill(text = divText)
+                                            }
+                                            MessageTimestampSwipeRow(
+                                                revealPxProvider = { tsRevealPxState.floatValue },
+                                                maxRevealPx = tsMaxRevealPx,
+                                                timeText = if (sharedMsg.isUser || sharedMsg.isAgent) {
+                                                    com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(sharedMsg.timestamp)
+                                                } else null,
+                                                durationText = if (sharedMsg.isAgent) {
+                                                    com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabel(
+                                                        sharedMsg.durationMs,
+                                                        sharedMsg.timestamp,
+                                                        sharedTS?.prevTimestamp
+                                                    )
+                                                } else null
+                                            ) {
+                                                MessageBubble(
+                                                    message = sharedMsg,
+                                                    isActiveToolBatch = false,
+                                                    isActivePlan = false,
+                                                    isScheduledTaskPrompt = uiState.isScheduledTaskPromptMessage(sharedMsg),
+                                                    previousTimestamp = sharedTS?.prevTimestamp,
+                                                    onPlanClick = stableOnPlanClick,
+                                                    urlResolver = stableUrlResolver,
+                                                    onImageClick = stableOnImageClick,
+                                                    onImageGroupClick = stableOnImageGroupClick,
+                                                    onSubagentClick = openSubagent,
+                                                    onStopWorkflow = stableOnStopWorkflow,
+                                                    onSelectWorkflowSubagent = stableOnSelectWorkflowSubagent,
+                                                    onForkClick = stableOnForkClick,
+                                                    onNarrateClick = stableOnNarrateClick,
+                                                    onAskBtwClick = stableOnAskBtwClick,
+                                                    onCompactClick = stableOnCompactClick,
+                                                    onStartNewSessionClick = onStartNewSession,
+                                                    onUndoClick = null,
+                                                    onExportMarkdownClick = stableOnExportMarkdownClick,
+                                                    shareContextProvider = stableShareContextProvider
+                                                )
+                                            }
                                         }
                                     }
                                     item(key = "branch_fork_divider") {
@@ -3149,6 +3271,17 @@ fun ChatScreen(
                                     )
                                     val attachedSides = sideQuestionsByMessageId[rawMsg.id].orEmpty()
                                     val allowInsertParent = branchOrigin != null && branchOrigin.parentCascadeId.isNotBlank() && rawMsg.isAgent
+                                    val tsInfo = branchTSMap[rawMsg.id]
+                                    val railTime = if (rawMsg.isUser || rawMsg.isAgent) {
+                                        com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(rawMsg.timestamp)
+                                    } else null
+                                    val railDuration = if (rawMsg.isAgent && !isLastAgentStreaming) {
+                                        com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabel(
+                                            rawMsg.durationMs,
+                                            rawMsg.timestamp,
+                                            tsInfo?.prevTimestamp
+                                        )
+                                    } else null
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -3168,30 +3301,41 @@ fun ChatScreen(
                                                 }
                                             )
                                     ) {
-                                        MessageBubble(
-                                            message = msg,
-                                            isActiveToolBatch = isStreamingOrRunning && rawMsg.id == lastMsg?.id,
-                                            isActivePlan = rawMsg.id == activePlanId,
-                                            isStreaming = isLastAgentStreaming,
-                                            isScheduledTaskPrompt = uiState.isScheduledTaskPromptMessage(rawMsg),
-                                            deliveryStatus = uiState.deliveryStatusFor(rawMsg),
-                                            onPlanClick = stableOnPlanClick,
-                                            urlResolver = stableUrlResolver,
-                                            onImageClick = stableOnImageClick,
-                                            onImageGroupClick = stableOnImageGroupClick,
-                                            onSubagentClick = openSubagent,
-                                            onStopWorkflow = stableOnStopWorkflow,
-                                            onSelectWorkflowSubagent = stableOnSelectWorkflowSubagent,
-                                            onForkClick = stableOnForkClick,
-                                            onNarrateClick = stableOnNarrateClick,
-                                            onAskBtwClick = stableOnAskBtwClick,
-                                            onInsertToParentClick = if (allowInsertParent) stableOnInsertToParent else null,
-                                            onCompactClick = stableOnCompactClick,
-                                            onStartNewSessionClick = onStartNewSession,
-                                            onUndoClick = stableOnUndoClick,
-                                            onExportMarkdownClick = stableOnExportMarkdownClick,
-                                            shareContextProvider = stableShareContextProvider
-                                        )
+                                        tsInfo?.divider?.let { divText ->
+                                            MessageTimeDividerPill(text = divText)
+                                        }
+                                        MessageTimestampSwipeRow(
+                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                            maxRevealPx = tsMaxRevealPx,
+                                            timeText = railTime,
+                                            durationText = railDuration
+                                        ) {
+                                            MessageBubble(
+                                                message = msg,
+                                                isActiveToolBatch = isStreamingOrRunning && rawMsg.id == lastMsg?.id,
+                                                isActivePlan = rawMsg.id == activePlanId,
+                                                isStreaming = isLastAgentStreaming,
+                                                isScheduledTaskPrompt = uiState.isScheduledTaskPromptMessage(rawMsg),
+                                                deliveryStatus = uiState.deliveryStatusFor(rawMsg),
+                                                previousTimestamp = tsInfo?.prevTimestamp,
+                                                onPlanClick = stableOnPlanClick,
+                                                urlResolver = stableUrlResolver,
+                                                onImageClick = stableOnImageClick,
+                                                onImageGroupClick = stableOnImageGroupClick,
+                                                onSubagentClick = openSubagent,
+                                                onStopWorkflow = stableOnStopWorkflow,
+                                                onSelectWorkflowSubagent = stableOnSelectWorkflowSubagent,
+                                                onForkClick = stableOnForkClick,
+                                                onNarrateClick = stableOnNarrateClick,
+                                                onAskBtwClick = stableOnAskBtwClick,
+                                                onInsertToParentClick = if (allowInsertParent) stableOnInsertToParent else null,
+                                                onCompactClick = stableOnCompactClick,
+                                                onStartNewSessionClick = onStartNewSession,
+                                                onUndoClick = stableOnUndoClick,
+                                                onExportMarkdownClick = stableOnExportMarkdownClick,
+                                                shareContextProvider = stableShareContextProvider
+                                            )
+                                        }
                                         if (attachedSides.isNotEmpty()) {
                                             SideQuestionInlineCardsSection(
                                                 items = attachedSides,
@@ -5948,5 +6092,119 @@ fun AntigravityVoiceIcon(
             close()
         }
         drawPath(star, tint)
+    }
+}
+
+private data class MessageTimestampDecoration(
+    val divider: String?,
+    val prevTimestamp: String?
+)
+
+private fun buildMessageTimestampDecorations(
+    messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+): Map<String, MessageTimestampDecoration> {
+    if (messages.isEmpty()) return emptyMap()
+    val result = HashMap<String, MessageTimestampDecoration>(messages.size)
+    val now = java.time.ZonedDateTime.now()
+    var prevZoned: java.time.ZonedDateTime? = null
+    var prevIso: String? = null
+    for (msg in messages) {
+        if (!msg.isUser && !msg.isAgent) continue
+        val zoned = com.antigravity.mobile.data.model.MessageTimestampFormatter.parseZoned(msg.timestamp) ?: continue
+        val divider = com.antigravity.mobile.data.model.MessageTimestampFormatter.dividerLabel(zoned, prevZoned, now)
+        result[msg.id] = MessageTimestampDecoration(divider = divider, prevTimestamp = prevIso)
+        prevZoned = zoned
+        prevIso = msg.timestamp
+    }
+    return result
+}
+
+@Composable
+private fun MessageTimeDividerPill(text: String) {
+    val colors = AntigravityTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.textSecondary.copy(alpha = 0.85f),
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(colors.textPrimary.copy(alpha = 0.055f))
+                .padding(horizontal = 9.dp, vertical = 2.5.dp)
+        )
+    }
+}
+
+/**
+ * Pure-GPU left-swipe timestamp reveal wrapper: reads [revealPxProvider] ONLY inside `graphicsLayer`,
+ * keeping 120Hz drags and spring returns completely free of Compose recomposition.
+ */
+@Composable
+private fun MessageTimestampSwipeRow(
+    revealPxProvider: () -> Float,
+    maxRevealPx: Float,
+    timeText: String?,
+    durationText: String?,
+    content: @Composable () -> Unit
+) {
+    if (timeText.isNullOrBlank()) {
+        content()
+        return
+    }
+    val colors = AntigravityTheme.colors
+    val density = LocalDensity.current
+    val slideInPx = remember(density) { with(density) { 16.dp.toPx() } }
+    val fadeStartPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val fadeSpanPx = remember(density, maxRevealPx) { (maxRevealPx - fadeStartPx).coerceAtLeast(1f) }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = -revealPxProvider()
+                }
+        ) {
+            content()
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(74.dp)
+                .graphicsLayer {
+                    val drag = revealPxProvider()
+                    val progress = ((drag - fadeStartPx) / fadeSpanPx).coerceIn(0f, 1f)
+                    alpha = progress
+                    translationX = (1f - progress) * slideInPx
+                },
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                text = timeText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.textSecondary,
+                maxLines = 1,
+                softWrap = false,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+            )
+            if (!durationText.isNullOrBlank()) {
+                Text(
+                    text = durationText,
+                    fontSize = 10.sp,
+                    color = colors.textSecondary.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                )
+            }
+        }
     }
 }

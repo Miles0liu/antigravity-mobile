@@ -13,10 +13,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * CacheManager manages persistent and in-memory caching for chat sessions and conversations,
@@ -31,6 +35,19 @@ class CacheManager(context: Context) {
 
     private val cacheDir = File(appContext.filesDir, "AntigravityCache").apply { mkdirs() }
     private val mediaCacheDir = File(cacheDir, "media_cache").apply { mkdirs() }
+    private val mediaBlobsDir = File(mediaCacheDir, "blobs").apply { mkdirs() }
+    private val mediaIndexFile = File(mediaCacheDir, "media_index.json")
+    private val mediaIndexLock = Any()
+    private var mediaIndexLoaded = false
+    private val mediaIndex = HashMap<String, String>()
+    private val pinnedMediaFiles = ConcurrentHashMap<String, AtomicInteger>()
+    @Volatile
+    private var lastRetentionDays: Int = 2
+    @Volatile
+    private var lastMaxMediaMB: Int = 1024
+    @Volatile
+    private var lastAutoPruneAtMs: Long = 0L
+    private val autoPruneScheduled = AtomicBoolean(false)
     @Volatile
     private var storageNamespace: String = ""
     @Volatile
@@ -182,31 +199,140 @@ class CacheManager(context: Context) {
         )
     }
 
-    /** Persistent sent/viewed media cache keyed by attachmentId / URL / path (rolling TTL + LRU cap). */
+    /** Persistent sent/viewed media cache keyed by attachmentId / URL / path (SHA-256 single-blob dedup + rolling TTL/LRU). */
     private fun mediaKeyHash(key: String): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-256")
             .digest(key.trim().toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    private fun sha256Bytes(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256File(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun atomicReplaceFile(tmp: File, dest: File): Boolean {
+        if (!tmp.exists()) return false
+        if (tmp.renameTo(dest)) return true
+        if (dest.exists()) dest.delete()
+        return tmp.renameTo(dest)
+    }
+
+    private fun ensureMediaIndexLoadedLocked() {
+        if (mediaIndexLoaded) return
+        mediaIndexLoaded = true
+        if (!mediaIndexFile.isFile || mediaIndexFile.length() <= 0L) return
+        try {
+            val raw = mediaIndexFile.readText(Charsets.UTF_8)
+            val parsed = json.decodeFromString<Map<String, String>>(raw)
+            mediaIndex.clear()
+            mediaIndex.putAll(parsed)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load media_index.json: ${e.message}")
+        }
+    }
+
+    /** Caller must hold [fileMutex]. */
+    private fun persistMediaIndexUnderFileMutex() {
+        val snapshot = synchronized(mediaIndexLock) { HashMap(mediaIndex) }
+        if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
+        val tmp = File(mediaCacheDir, "media_index.json.${System.nanoTime()}.tmp")
+        try {
+            tmp.writeText(json.encodeToString(snapshot), Charsets.UTF_8)
+            if (!atomicReplaceFile(tmp, mediaIndexFile)) {
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            Log.w(TAG, "Failed to persist media_index.json: ${e.message}")
+        }
+    }
+
+    fun pinMediaFile(file: File) {
+        val key = file.absolutePath
+        pinnedMediaFiles.compute(key) { _, prev ->
+            (prev ?: AtomicInteger(0)).apply { incrementAndGet() }
+        }
+    }
+
+    fun unpinMediaFile(file: File) {
+        val key = file.absolutePath
+        pinnedMediaFiles.computeIfPresent(key) { _, count ->
+            if (count.decrementAndGet() <= 0) null else count
+        }
+    }
+
+    private fun isMediaFilePinned(file: File): Boolean =
+        (pinnedMediaFiles[file.absolutePath]?.get() ?: 0) > 0
+
+    private fun scheduleThrottledPrune() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoPruneAtMs < AUTO_PRUNE_MIN_INTERVAL_MS) return
+        if (!autoPruneScheduled.compareAndSet(false, true)) return
+        ioScope.launch {
+            try {
+                delay(2_000L)
+                lastAutoPruneAtMs = System.currentTimeMillis()
+                pruneRollingCachesLocked(lastRetentionDays, lastMaxMediaMB)
+            } finally {
+                autoPruneScheduled.set(false)
+            }
+        }
     }
 
     fun getCachedMediaFile(key: String, extHint: String? = null): File? {
         if (key.isBlank()) return null
         val hash = mediaKeyHash(key)
         val cleanExt = extHint?.trim()?.trimStart('.')?.lowercase().orEmpty()
-        if (cleanExt.isNotEmpty()) {
-            val exact = File(mediaCacheDir, "$hash.$cleanExt")
-            if (exact.isFile && exact.length() > 0L) {
-                exact.setLastModified(System.currentTimeMillis())
-                return exact
+        synchronized(mediaIndexLock) {
+            ensureMediaIndexLoadedLocked()
+            val blobName = mediaIndex[hash]
+            if (!blobName.isNullOrBlank()) {
+                val blob = File(mediaBlobsDir, blobName)
+                if (blob.isFile && blob.length() > 0L) {
+                    blob.setLastModified(System.currentTimeMillis())
+                    return blob
+                }
+                mediaIndex.remove(hash)
             }
-        }
-        val match = mediaCacheDir.listFiles { f -> f.isFile && f.name.startsWith("$hash.") }?.firstOrNull()
-        if (match != null && match.length() > 0L) {
-            match.setLastModified(System.currentTimeMillis())
-            return match
+            // Backward-compatible fallback for legacy flat `<keyHash>.<ext>` files.
+            if (cleanExt.isNotEmpty()) {
+                val exact = File(mediaCacheDir, "$hash.$cleanExt")
+                if (exact.isFile && exact.length() > 0L) {
+                    exact.setLastModified(System.currentTimeMillis())
+                    return exact
+                }
+            }
+            val match = mediaCacheDir.listFiles { f ->
+                f.isFile && f.name.startsWith("$hash.") && !f.name.endsWith(".tmp")
+            }?.firstOrNull()
+            if (match != null && match.length() > 0L) {
+                match.setLastModified(System.currentTimeMillis())
+                return match
+            }
         }
         return null
     }
+
+    suspend fun getCachedMediaFileSuspending(key: String, extHint: String? = null): File? =
+        withContext(Dispatchers.IO) {
+            fileMutex.withLock {
+                getCachedMediaFile(key, extHint)
+            }
+        }
 
     fun storeMediaFile(source: File, keys: List<String>, extHint: String? = null) {
         if (!source.isFile || source.length() <= 0L) return
@@ -216,18 +342,39 @@ class CacheManager(context: Context) {
             ?: source.extension.takeIf { it.isNotBlank() }
             ?: "bin").lowercase()
         ioScope.launch {
-            try {
-                if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
-                val now = System.currentTimeMillis()
-                for (k in validKeys) {
-                    val dest = File(mediaCacheDir, "${mediaKeyHash(k)}.$ext")
-                    if (!dest.exists() || dest.length() != source.length()) {
-                        source.copyTo(dest, overwrite = true)
+            fileMutex.withLock {
+                var tmpFile: File? = null
+                try {
+                    if (!mediaBlobsDir.exists()) mediaBlobsDir.mkdirs()
+                    val sourceLen = source.length()
+                    if (sourceLen <= 0L) return@withLock
+                    val contentHash = sha256File(source)
+                    val blobName = "$contentHash.$ext"
+                    val destBlob = File(mediaBlobsDir, blobName)
+                    val now = System.currentTimeMillis()
+                    if (!destBlob.isFile || destBlob.length() != sourceLen) {
+                        val tmp = File(mediaBlobsDir, "$blobName.${System.nanoTime()}.tmp")
+                        tmpFile = tmp
+                        source.copyTo(tmp, overwrite = true)
+                        if (!atomicReplaceFile(tmp, destBlob)) {
+                            tmp.delete()
+                            return@withLock
+                        }
+                        tmpFile = null
                     }
-                    dest.setLastModified(now)
+                    destBlob.setLastModified(now)
+                    synchronized(mediaIndexLock) {
+                        ensureMediaIndexLoadedLocked()
+                        for (k in validKeys) {
+                            mediaIndex[mediaKeyHash(k)] = blobName
+                        }
+                    }
+                    persistMediaIndexUnderFileMutex()
+                    scheduleThrottledPrune()
+                } catch (e: Exception) {
+                    runCatching { tmpFile?.delete() }
+                    Log.w(TAG, "storeMediaFile failed: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "storeMediaFile failed: ${e.message}")
             }
         }
     }
@@ -238,16 +385,37 @@ class CacheManager(context: Context) {
         if (validKeys.isEmpty()) return
         val ext = extHint.trim().trimStart('.').lowercase().ifEmpty { "bin" }
         ioScope.launch {
-            try {
-                if (!mediaCacheDir.exists()) mediaCacheDir.mkdirs()
-                val now = System.currentTimeMillis()
-                for (k in validKeys) {
-                    val dest = File(mediaCacheDir, "${mediaKeyHash(k)}.$ext")
-                    dest.writeBytes(bytes)
-                    dest.setLastModified(now)
+            fileMutex.withLock {
+                var tmpFile: File? = null
+                try {
+                    if (!mediaBlobsDir.exists()) mediaBlobsDir.mkdirs()
+                    val contentHash = sha256Bytes(bytes)
+                    val blobName = "$contentHash.$ext"
+                    val destBlob = File(mediaBlobsDir, blobName)
+                    val now = System.currentTimeMillis()
+                    if (!destBlob.isFile || destBlob.length() != bytes.size.toLong()) {
+                        val tmp = File(mediaBlobsDir, "$blobName.${System.nanoTime()}.tmp")
+                        tmpFile = tmp
+                        tmp.writeBytes(bytes)
+                        if (!atomicReplaceFile(tmp, destBlob)) {
+                            tmp.delete()
+                            return@withLock
+                        }
+                        tmpFile = null
+                    }
+                    destBlob.setLastModified(now)
+                    synchronized(mediaIndexLock) {
+                        ensureMediaIndexLoadedLocked()
+                        for (k in validKeys) {
+                            mediaIndex[mediaKeyHash(k)] = blobName
+                        }
+                    }
+                    persistMediaIndexUnderFileMutex()
+                    scheduleThrottledPrune()
+                } catch (e: Exception) {
+                    runCatching { tmpFile?.delete() }
+                    Log.w(TAG, "storeMediaBytes failed: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "storeMediaBytes failed: ${e.message}")
             }
         }
     }
@@ -266,54 +434,106 @@ class CacheManager(context: Context) {
 
     fun pruneRollingCaches(retentionDays: Int = 2, maxMediaMB: Int = 1024) {
         val days = retentionDays.coerceIn(1, 30)
-        val maxBytes = maxMediaMB.coerceIn(100, 4096).toLong() * 1024L * 1024L
-        val cutoffMs = System.currentTimeMillis() - days.toLong() * 24L * 3600L * 1000L
+        val clampedMaxMB = maxMediaMB.coerceIn(100, 4096)
+        lastRetentionDays = days
+        lastMaxMediaMB = clampedMaxMB
+        lastAutoPruneAtMs = System.currentTimeMillis()
         ioScope.launch {
-            fileMutex.withLock {
-                try {
-                    // 1. Time-based rolling expiration for on-disk sessions across all namespaces
-                    val sessionFiles = mutableListOf<File>()
-                    fun collectSessions(dir: File) {
-                        dir.listFiles()?.forEach { f ->
-                            if (f.isDirectory) {
-                                if (f.name != "media_cache") collectSessions(f)
-                            } else if (f.name.endsWith(".json")) {
-                                sessionFiles.add(f)
-                            }
-                        }
-                    }
-                    collectSessions(cacheDir)
-                    for (f in sessionFiles) {
-                        if (f.lastModified() in 1 until cutoffMs) {
-                            f.delete()
-                        }
-                    }
+            pruneRollingCachesLocked(days, clampedMaxMB)
+        }
+    }
 
-                    // 2. Time + LRU size cap for persistent sent/viewed media cache
-                    val mediaFiles = mediaCacheDir.listFiles { f -> f.isFile }?.toMutableList() ?: mutableListOf()
-                    var mediaBytes = 0L
-                    val remaining = mutableListOf<File>()
-                    for (f in mediaFiles) {
-                        if (f.lastModified() in 1 until cutoffMs) {
-                            f.delete()
-                        } else {
-                            remaining.add(f)
-                            mediaBytes += f.length()
+    private suspend fun pruneRollingCachesLocked(days: Int, maxMediaMB: Int) {
+        val maxBytes = maxMediaMB.toLong() * 1024L * 1024L
+        val now = System.currentTimeMillis()
+        val cutoffMs = now - days.toLong() * 24L * 3600L * 1000L
+        val staleTmpCutoffMs = now - 60_000L
+        fileMutex.withLock {
+            try {
+                // 1. Time-based rolling expiration for on-disk sessions across all namespaces
+                val sessionFiles = mutableListOf<File>()
+                fun collectSessions(dir: File) {
+                    dir.listFiles()?.forEach { f ->
+                        if (f.isDirectory) {
+                            if (f.name != "media_cache") collectSessions(f)
+                        } else if (f.name.endsWith(".json")) {
+                            sessionFiles.add(f)
                         }
                     }
-                    if (mediaBytes > maxBytes) {
-                        remaining.sortBy { it.lastModified() }
-                        for (f in remaining) {
-                            if (mediaBytes <= maxBytes) break
-                            val sz = f.length()
-                            if (f.delete()) {
-                                mediaBytes -= sz
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "pruneRollingCaches failed: ${e.message}")
                 }
+                collectSessions(cacheDir)
+                for (f in sessionFiles) {
+                    if (f.lastModified() in 1 until cutoffMs) {
+                        f.delete()
+                    }
+                }
+
+                // 2. Time + LRU size cap for persistent sent/viewed media cache (blobs + legacy flat files)
+                val mediaFiles = mutableListOf<File>()
+                mediaBlobsDir.listFiles()?.forEach { f ->
+                    if (!f.isFile) return@forEach
+                    if (f.name.endsWith(".tmp")) {
+                        if (f.lastModified() in 1 until staleTmpCutoffMs) f.delete()
+                    } else {
+                        mediaFiles.add(f)
+                    }
+                }
+                mediaCacheDir.listFiles()?.forEach { f ->
+                    if (!f.isFile) return@forEach
+                    if (f.name == "media_index.json") return@forEach
+                    if (f.name.endsWith(".tmp")) {
+                        if (f.lastModified() in 1 until staleTmpCutoffMs) f.delete()
+                    } else {
+                        mediaFiles.add(f)
+                    }
+                }
+
+                var mediaBytes = 0L
+                val unpinnedRemaining = mutableListOf<File>()
+                var deletedAny = false
+                for (f in mediaFiles) {
+                    val pinned = isMediaFilePinned(f)
+                    if (!pinned && f.lastModified() in 1 until cutoffMs) {
+                        if (f.delete()) deletedAny = true
+                    } else {
+                        mediaBytes += f.length()
+                        if (!pinned) {
+                            unpinnedRemaining.add(f)
+                        }
+                    }
+                }
+                if (mediaBytes > maxBytes) {
+                    unpinnedRemaining.sortBy { it.lastModified() }
+                    for (f in unpinnedRemaining) {
+                        if (mediaBytes <= maxBytes) break
+                        if (isMediaFilePinned(f)) continue
+                        val sz = f.length()
+                        if (f.delete()) {
+                            mediaBytes -= sz
+                            deletedAny = true
+                        }
+                    }
+                }
+
+                // Prune dangling media_index.json pointers whose blobs were evicted
+                var indexChanged = false
+                synchronized(mediaIndexLock) {
+                    ensureMediaIndexLoadedLocked()
+                    val it = mediaIndex.entries.iterator()
+                    while (it.hasNext()) {
+                        val (_, blobName) = it.next()
+                        val blob = File(mediaBlobsDir, blobName)
+                        if (!blob.isFile || blob.length() <= 0L) {
+                            it.remove()
+                            indexChanged = true
+                        }
+                    }
+                }
+                if (indexChanged || deletedAny) {
+                    persistMediaIndexUnderFileMutex()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "pruneRollingCaches failed: ${e.message}")
             }
         }
     }
@@ -449,15 +669,31 @@ class CacheManager(context: Context) {
 
     /**
      * Update session title in cached session if present.
+     * Avoids synchronous disk I/O if invoked on the Main thread.
      */
     fun updateSessionTitle(cascadeId: String, newTitle: String) {
         val trimmed = newTitle.trim()
         if (cascadeId.isBlank() || trimmed.isBlank() || trimmed == "未命名会话") return
 
-        val existing = memSessions.get(cascadeId) ?: loadSession(cascadeId)
+        val memExisting = memSessions.get(cascadeId) ?: pendingWrites[cascadeId]
+        if (memExisting != null) {
+            if (memExisting.title != trimmed) {
+                saveSession(memExisting.copy(title = trimmed))
+            }
+            return
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            ioScope.launch {
+                val diskExisting = loadSession(cascadeId)
+                if (diskExisting != null && diskExisting.title != trimmed) {
+                    saveSession(diskExisting.copy(title = trimmed))
+                }
+            }
+            return
+        }
+        val existing = loadSession(cascadeId)
         if (existing != null && existing.title != trimmed) {
-            val updated = existing.copy(title = trimmed)
-            saveSession(updated)
+            saveSession(existing.copy(title = trimmed))
         }
     }
 
@@ -499,7 +735,13 @@ class CacheManager(context: Context) {
             fileMutex.withLock {
                 try {
                     sessionsDir.listFiles()?.forEach { it.delete() }
-                    mediaCacheDir.listFiles()?.forEach { it.delete() }
+                    mediaBlobsDir.listFiles()?.forEach { if (!isMediaFilePinned(it)) it.delete() }
+                    mediaCacheDir.listFiles()?.forEach { f ->
+                        if (f.isFile && !isMediaFilePinned(f)) f.delete()
+                    }
+                    synchronized(mediaIndexLock) {
+                        mediaIndex.clear()
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear sessions directory: ${e.message}")
                 }
@@ -523,7 +765,17 @@ class CacheManager(context: Context) {
         private const val MAX_CACHED_SESSIONS = 200
         private const val MAX_DISK_CACHED_MESSAGES = 10_000
         private const val SESSION_WRITE_INTERVAL_MS = 1500L
+        private const val AUTO_PRUNE_MIN_INTERVAL_MS = 60_000L
         private val SAFE_CASCADE_ID_REGEX = Regex("^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+        @Volatile
+        private var sharedInstance: CacheManager? = null
+
+        fun getInstance(context: Context): CacheManager {
+            return sharedInstance ?: synchronized(this) {
+                sharedInstance ?: CacheManager(context.applicationContext).also { sharedInstance = it }
+            }
+        }
 
         fun isValidCascadeId(id: String?): Boolean {
             if (id.isNullOrBlank()) return false

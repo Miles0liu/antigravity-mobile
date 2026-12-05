@@ -104,8 +104,9 @@ type CascadeMessagesMetaResponse struct {
 	ContextMeter            *ContextMeterItem `json:"contextMeter,omitempty"`
 	SuggestedResponses      []string          `json:"suggestedResponses,omitempty"`
 	SuggestedResponseSource string            `json:"suggestedResponseSource,omitempty"`
-	TotalSteps              int               `json:"totalSteps"`
-	LastModifiedTime        string            `json:"lastModifiedTime,omitempty"`
+	TotalSteps              int                    `json:"totalSteps"`
+	LastModifiedTime        string                 `json:"lastModifiedTime,omitempty"`
+	MessageTimestamps       []MessageTimestampMeta `json:"messageTimestamps,omitempty"`
 }
 
 func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +203,9 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		details.Status = "CASCADE_RUN_STATUS_RUNNING"
 		details.HasRunningSubagents = true
 	}
+	if p.hasAsyncMediaSend(cascadeID) {
+		details.Status = "CASCADE_RUN_STATUS_RUNNING"
+	}
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
@@ -248,6 +252,21 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		if lastMod == "" {
 			lastMod = details.StartedAt
 		}
+		msgTimestamps := make([]MessageTimestampMeta, 0, len(details.AllMessages))
+		for _, m := range details.AllMessages {
+			if m.StepIndex == nil || m.Timestamp == "" {
+				continue
+			}
+			if m.Type != "user" && m.Type != "agent" {
+				continue
+			}
+			msgTimestamps = append(msgTimestamps, MessageTimestampMeta{
+				StepIndex:  *m.StepIndex,
+				Role:       m.Role,
+				Timestamp:  m.Timestamp,
+				DurationMs: m.DurationMs,
+			})
+		}
 		respBytes, err := json.Marshal(CascadeMessagesMetaResponse{
 			CascadeID:               cascadeID,
 			Status:                  details.Status,
@@ -258,6 +277,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			SuggestedResponseSource: sugSource,
 			TotalSteps:              details.TotalSteps,
 			LastModifiedTime:        lastMod,
+			MessageTimestamps:       msgTimestamps,
 		})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

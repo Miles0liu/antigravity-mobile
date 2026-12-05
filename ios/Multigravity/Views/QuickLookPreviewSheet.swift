@@ -166,6 +166,12 @@ public struct QuickLookPreviewSheet: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastSuccessMessage)
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastErrorMessage)
+        .onAppear {
+            CacheManager.shared.pinMediaURL(url)
+        }
+        .onDisappear {
+            CacheManager.shared.unpinMediaURL(url)
+        }
     }
     
     @ViewBuilder
@@ -478,12 +484,14 @@ public struct NativeVideoPlayerViewer: View {
             }
         }
         .onAppear {
+            CacheManager.shared.pinMediaURL(url)
             if !useWebMFallback {
                 setupPlayer()
             }
         }
         .onDisappear {
             tearDownPlayer()
+            CacheManager.shared.unpinMediaURL(url)
         }
     }
     
@@ -1004,6 +1012,8 @@ public struct HTMLPreviewSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var isShowingDocumentPicker: Bool = false
     @State private var toastSuccessMessage: String? = nil
+    @State private var rendererCrashed: Bool = false
+    @State private var reloadKey: Int = 0
     
     public init(url: URL, title: String = "", onDismiss: @escaping () -> Void) {
         self.url = url
@@ -1014,10 +1024,51 @@ public struct HTMLPreviewSheet: View {
     
     public var body: some View {
         NavigationStack {
-            HTMLWebViewRepresentable(url: url, isDark: colorScheme == .dark)
+            ZStack {
+                HTMLWebViewRepresentable(
+                    url: url,
+                    isDark: colorScheme == .dark,
+                    reloadKey: reloadKey,
+                    onProcessTerminated: {
+                        rendererCrashed = true
+                    }
+                )
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
+
+                if rendererCrashed {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 28))
+                            .foregroundColor(.orange)
+                        Text("页面渲染进程已中断")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            rendererCrashed = false
+                            reloadKey += 1
+                        } label: {
+                            Text("重新加载")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background(Color.indigo.opacity(0.14))
+                                .foregroundColor(.indigo)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(24)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 0.8)
+                    )
+                    .padding()
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: {
@@ -1072,6 +1123,12 @@ public struct HTMLPreviewSheet: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastSuccessMessage)
+        .onAppear {
+            CacheManager.shared.pinMediaURL(url)
+        }
+        .onDisappear {
+            CacheManager.shared.unpinMediaURL(url)
+        }
     }
 }
 
@@ -1363,11 +1420,24 @@ enum MGYWebViewClipboardBridge {
 public struct HTMLWebViewRepresentable: UIViewRepresentable {
     public let url: URL
     public var isDark: Bool = false
+    public var reloadKey: Int = 0
+    public var onProcessTerminated: (() -> Void)? = nil
 
     public final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         var lastURL: URL?
         var lastIsDark: Bool = false
+        var lastReloadKey: Int = 0
         var isGenerativeUI: Bool = false
+        var loadTask: Task<Void, Never>?
+        var tempHTMLFileURL: URL?
+        var onProcessTerminated: (() -> Void)?
+
+        func cleanupTempHTMLFile() {
+            if let tmp = tempHTMLFileURL {
+                tempHTMLFileURL = nil
+                try? FileManager.default.removeItem(at: tmp)
+            }
+        }
 
         public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             MGYWebViewClipboardBridge.handleScriptMessage(message)
@@ -1388,6 +1458,9 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
                 if let lastURL, targetURL.standardizedFileURL == lastURL.standardizedFileURL {
                     return .allow
                 }
+                if let tmpURL = tempHTMLFileURL, targetURL.standardizedFileURL == tmpURL.standardizedFileURL {
+                    return .allow
+                }
                 return .cancel
             }
             let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
@@ -1401,6 +1474,13 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
                 return .allow
             }
             return .cancel
+        }
+
+        public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            DiagnosticLogStore.shared.record(tag: "WebView", message: "HTMLPreview web content process terminated", level: "WARN")
+            DispatchQueue.main.async { [weak self] in
+                self?.onProcessTerminated?()
+            }
         }
 
         @MainActor
@@ -1458,18 +1538,23 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
         webView.scrollView.contentInsetAdjustmentBehavior = .automatic
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        context.coordinator.onProcessTerminated = onProcessTerminated
         loadDocument(into: webView, coordinator: context.coordinator)
         return webView
     }
 
     public static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.loadTask?.cancel()
+        coordinator.loadTask = nil
+        coordinator.cleanupTempHTMLFile()
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: MGYWebViewClipboardBridge.handlerName)
         uiView.navigationDelegate = nil
         uiView.uiDelegate = nil
     }
     
     public func updateUIView(_ uiView: WKWebView, context: Context) {
-        if context.coordinator.lastURL != url {
+        context.coordinator.onProcessTerminated = onProcessTerminated
+        if context.coordinator.lastURL != url || context.coordinator.lastReloadKey != reloadKey {
             loadDocument(into: uiView, coordinator: context.coordinator)
         } else if context.coordinator.lastIsDark != isDark {
             context.coordinator.lastIsDark = isDark
@@ -1482,17 +1567,52 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
     }
 
     private func loadDocument(into webView: WKWebView, coordinator: Coordinator) {
+        coordinator.loadTask?.cancel()
         coordinator.lastURL = url
         coordinator.lastIsDark = isDark
-        if let rawHTML = try? String(contentsOf: url, encoding: .utf8) {
-            let prepared = AntigravityHTMLThemeHelper.prepareStandaloneHTML(rawHTML, isDark: isDark)
-            coordinator.isGenerativeUI = prepared.isGenerativeUI
-            applyWebViewBackground(webView, isGenerativeUI: prepared.isGenerativeUI, isDark: isDark)
-            webView.loadHTMLString(prepared.html, baseURL: URL(string: "about:blank"))
-        } else {
-            coordinator.isGenerativeUI = false
-            applyWebViewBackground(webView, isGenerativeUI: false, isDark: isDark)
-            webView.loadFileURL(url, allowingReadAccessTo: url)
+        coordinator.lastReloadKey = reloadKey
+        let targetURL = url
+        let dark = isDark
+        coordinator.loadTask = Task { @MainActor [weak webView, weak coordinator] in
+            let loaded: (prepared: AntigravityPreparedHTML, tempFileURL: URL?)? = await Task.detached(priority: .userInitiated) {
+                guard let rawHTML = try? String(contentsOf: targetURL, encoding: .utf8) else {
+                    return nil
+                }
+                let prepared = AntigravityHTMLThemeHelper.prepareStandaloneHTML(rawHTML, isDark: dark)
+                if prepared.html.utf8.count > 2 * 1024 * 1024 {
+                    let tmpURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("mgy_html_preview_\(UUID().uuidString).html")
+                    do {
+                        try Data(prepared.html.utf8).write(to: tmpURL, options: .atomic)
+                        return (prepared, tmpURL)
+                    } catch {
+                        return (prepared, nil)
+                    }
+                }
+                return (prepared, nil)
+            }.value
+
+            guard !Task.isCancelled, let webView, let coordinator else {
+                if let tmp = loaded?.tempFileURL {
+                    try? FileManager.default.removeItem(at: tmp)
+                }
+                return
+            }
+            coordinator.cleanupTempHTMLFile()
+            if let loaded {
+                coordinator.isGenerativeUI = loaded.prepared.isGenerativeUI
+                applyWebViewBackground(webView, isGenerativeUI: loaded.prepared.isGenerativeUI, isDark: dark)
+                if let tmpURL = loaded.tempFileURL {
+                    coordinator.tempHTMLFileURL = tmpURL
+                    webView.loadFileURL(tmpURL, allowingReadAccessTo: tmpURL)
+                } else {
+                    webView.loadHTMLString(loaded.prepared.html, baseURL: URL(string: "about:blank"))
+                }
+            } else {
+                coordinator.isGenerativeUI = false
+                applyWebViewBackground(webView, isGenerativeUI: false, isDark: dark)
+                webView.loadFileURL(targetURL, allowingReadAccessTo: targetURL)
+            }
         }
     }
 

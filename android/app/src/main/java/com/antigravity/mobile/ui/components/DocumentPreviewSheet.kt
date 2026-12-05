@@ -13,6 +13,7 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Base64
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -753,11 +754,14 @@ private fun formatVideoTime(ms: Long): String {
     return "%02d:%02d".format(minutes, seconds)
 }
 
+private const val MAX_HTML_PREVIEW_BYTES = 4 * 1024 * 1024L
+
 private data class PreparedHtmlDocument(
     val html: String,
     val isMarp: Boolean,
     val isGenerativeUi: Boolean,
-    val initialIsDark: Boolean
+    val initialIsDark: Boolean,
+    val isTooLarge: Boolean = false
 )
 
 private data class LoadedDocWebViewState(
@@ -771,9 +775,20 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
     val context = LocalContext.current
     val isDark = colors.isDark
     val initialIsDark = remember(file) { isDark }
+    var renderCrashed by remember(file) { mutableStateOf(false) }
+    var reloadGeneration by remember(file) { mutableIntStateOf(0) }
     val preparedHtml by produceState<PreparedHtmlDocument?>(initialValue = null, key1 = file) {
         value = withContext(Dispatchers.IO) {
             try {
+                if (file.length() > MAX_HTML_PREVIEW_BYTES) {
+                    return@withContext PreparedHtmlDocument(
+                        html = "",
+                        isMarp = false,
+                        isGenerativeUi = false,
+                        initialIsDark = initialIsDark,
+                        isTooLarge = true
+                    )
+                }
                 var htmlContent = file.readText(Charsets.UTF_8).trim()
                 if (!htmlContent.startsWith("<") && (htmlContent.startsWith("PCFE") || htmlContent.startsWith("PD!"))) {
                     try {
@@ -782,6 +797,15 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                             htmlContent = decoded
                         }
                     } catch (_: Exception) {}
+                }
+                if (htmlContent.toByteArray(Charsets.UTF_8).size > MAX_HTML_PREVIEW_BYTES) {
+                    return@withContext PreparedHtmlDocument(
+                        html = "",
+                        isMarp = false,
+                        isGenerativeUi = false,
+                        initialIsDark = initialIsDark,
+                        isTooLarge = true
+                    )
                 }
 
                 val isMarp = htmlContent.contains("data-marpit-svg", ignoreCase = true) ||
@@ -870,6 +894,11 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                     """.trimIndent()
 
                     val marpInjection = "$mobileSlideStyle\n${GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_SCRIPT_TAG}"
+                    htmlContent = GenerativeUIHtmlHelper.injectIntoHead(
+                        htmlContent,
+                        GenerativeUIHtmlHelper.STRICT_CSP_META_TAG,
+                        null
+                    )
                     htmlContent = if (htmlContent.contains("</head>", ignoreCase = true)) {
                         htmlContent.replaceFirst("</head>", "$marpInjection</head>", ignoreCase = true)
                     } else {
@@ -879,7 +908,8 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         html = htmlContent,
                         isMarp = true,
                         isGenerativeUi = false,
-                        initialIsDark = initialIsDark
+                        initialIsDark = initialIsDark,
+                        isTooLarge = htmlContent.toByteArray(Charsets.UTF_8).size > MAX_HTML_PREVIEW_BYTES
                     )
                 } else {
                     val prepared = GenerativeUIHtmlHelper.prepareStandaloneHtml(htmlContent, initialIsDark)
@@ -887,7 +917,8 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         html = prepared.html,
                         isMarp = false,
                         isGenerativeUi = prepared.isGenerativeUi,
-                        initialIsDark = initialIsDark
+                        initialIsDark = initialIsDark,
+                        isTooLarge = prepared.html.toByteArray(Charsets.UTF_8).size > MAX_HTML_PREVIEW_BYTES
                     )
                 }
             } catch (e: Exception) {
@@ -906,7 +937,95 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = colors.accentIndigo)
         }
+    } else if (currentPrepared.isTooLarge) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Description,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(44.dp)
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "HTML 文件过大（超过 4 MB），为防止渲染异常请使用外部应用打开或分享。".loc,
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(
+                onClick = { openInExternalApp(context, file) },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(0.75f)
+            ) {
+                Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "在第三方应用中打开".loc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { shareDocument(context, file, file.name) },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(0.75f)
+            ) {
+                Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "分享文件".loc, fontSize = 14.sp)
+            }
+        }
+    } else if (renderCrashed) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surface)
+                    .border(0.8.dp, colors.border, RoundedCornerShape(14.dp))
+                    .clickable {
+                        renderCrashed = false
+                        reloadGeneration++
+                    }
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = colors.accentIndigo,
+                    modifier = Modifier.size(28.dp)
+                )
+                Text(
+                    text = "网页渲染已重置，点击重新加载".loc,
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+                OutlinedButton(
+                    onClick = {
+                        renderCrashed = false
+                        reloadGeneration++
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(text = "重新加载".loc, fontSize = 13.sp)
+                }
+            }
+        }
     } else {
+        key(reloadGeneration) {
         val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -948,6 +1067,9 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
 
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val reqUrl = request?.url ?: return true
+                            if (!request.isForMainFrame) {
+                                return true
+                            }
                             val scheme = reqUrl.scheme?.lowercase().orEmpty()
                             if (reqUrl.toString() == "about:blank" || scheme == "about") {
                                 return false
@@ -955,25 +1077,51 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                             if (scheme == "file" || scheme == "content" || scheme == "intent" || scheme == "javascript") {
                                 return true
                             }
-                            if (request.isForMainFrame && request.hasGesture() && (scheme == "http" || scheme == "https")) {
+                            if (request.hasGesture() && (scheme == "http" || scheme == "https")) {
                                 com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, reqUrl.toString())
                             }
                             return true
                         }
 
                         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                            val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                            if (scheme == "file" || scheme == "content" || scheme == "intent") {
-                                return WebResourceResponse(
-                                    "text/plain",
-                                    "UTF-8",
-                                    403,
-                                    "Forbidden",
-                                    emptyMap(),
-                                    ByteArrayInputStream(ByteArray(0))
-                                )
+                            if (request != null) {
+                                val rawUrl = request.url?.toString().orEmpty()
+                                if (rawUrl == GenerativeUIHtmlHelper.ALLOWED_TAILWIND_CDN_URL) {
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+                                val scheme = request.url?.scheme?.lowercase().orEmpty()
+                                val allowedDataScheme = scheme == "data" || scheme == "blob"
+                                val blockedNonMainFrame = !request.isForMainFrame && !allowedDataScheme
+                                val blockedScheme = scheme != "about" && !allowedDataScheme
+                                if (blockedNonMainFrame || blockedScheme) {
+                                    return WebResourceResponse(
+                                        "text/plain",
+                                        "UTF-8",
+                                        403,
+                                        "Forbidden",
+                                        emptyMap(),
+                                        ByteArrayInputStream(ByteArray(0))
+                                    )
+                                }
                             }
                             return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                            isReleased.set(true)
+                            view?.let { wv ->
+                                runCatching {
+                                    wv.setOnTouchListener(null)
+                                    wv.stopLoading()
+                                    wv.removeJavascriptInterface(GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
+                                    wv.webChromeClient = null
+                                    wv.webViewClient = WebViewClient()
+                                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                                    wv.destroy()
+                                }
+                            }
+                            renderCrashed = true
+                            return true
                         }
                     }
                     webChromeClient = WebChromeClient()
@@ -1068,6 +1216,7 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                 }
             }
         )
+        }
     }
 }
 

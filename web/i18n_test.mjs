@@ -260,6 +260,14 @@ test("manifests (tr/vi/ko/pt-BR) are valid JSON and sw.js / index.html asset ver
   for (const asset of htmlAssets) {
     assert.ok(sw.includes(`"${asset}"`), `sw.js ASSETS missing exact versioned entry: ${asset}`);
   }
+
+  // #F10: i18n preload ?v= must match PACK_VERSION, e2ee.js bumped to v6, SW uses cache: "reload"
+  const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["zh-CN"] });
+  assert.equal(env.I18n.PACK_VERSION, "3");
+  assert.ok(html.includes(`.json?v=${env.I18n.PACK_VERSION}`), "index.html i18n preload ?v= must match I18n.PACK_VERSION");
+  assert.ok(html.includes('"/js/e2ee.js?v=6"') || html.includes('src="/js/e2ee.js?v=6"'), "index.html must load e2ee.js?v=6");
+  assert.ok(sw.includes('"/js/e2ee.js?v=6"'), "sw.js ASSETS must include /js/e2ee.js?v=6");
+  assert.match(sw, /new Request\(u,\s*\{\s*cache:\s*"reload"\s*\}\)/, "sw.js precache must bypass immutable HTTP disk cache");
 });
 
 test("all 7 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .json.gz, and clean labels", async () => {

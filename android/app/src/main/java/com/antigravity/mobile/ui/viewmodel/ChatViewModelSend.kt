@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AttachmentRules
+import com.antigravity.mobile.data.service.ErrorDiagnostics
 import com.antigravity.mobile.data.service.updateCascadePermissionPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
@@ -257,7 +258,24 @@ internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
     for (img in attachments) {
         var attId = img.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (attId == null && img.sha256.isNotBlank()) {
-            attId = draftSyncManager?.awaitInFlightImageUpload(img.sha256, timeoutMs = 12_000L)
+            attId = draftSyncManager?.awaitInFlightImageUpload(img.sha256, timeoutMs = 30_000L)
+        }
+        if (attId == null && !img.isThumbOnly && img.byteArray.isNotEmpty()) {
+            val mime = img.mimeType.ifBlank { "image/jpeg" }
+            val ext = when {
+                mime.contains("png", ignoreCase = true) -> "png"
+                mime.contains("webp", ignoreCase = true) -> "webp"
+                mime.contains("gif", ignoreCase = true) -> "gif"
+                else -> "jpg"
+            }
+            val sha = img.sha256.ifBlank { DraftSyncHelpers.sha256Hex(img.byteArray) }
+            val fallbackName = "draft_${sha.take(8)}.$ext"
+            attId = draftSyncManager?.uploadImageBytesForSend(
+                bytes = img.byteArray,
+                sha256 = sha,
+                mimeType = mime,
+                filename = fallbackName
+            )
         }
         if (attId != null && seenIds.add(attId)) {
             mediaIds.add(attId)
@@ -420,22 +438,10 @@ internal fun ChatViewModel.sendMessage(
                 onFailure = { Result.failure(it) }
             )
 
-            fun isTimeoutOrDispatched(msg: String): Boolean {
-                val lower = msg.lowercase()
-                return msg.contains("超时") ||
-                    msg.contains("逾時") ||
-                    msg.contains("送达服务器") ||
-                    msg.contains("送達伺服器") ||
-                    msg.contains("タイムアウト") ||
-                    lower.contains("timed out") ||
-                    lower.contains("timeout")
-            }
-
             var result = attemptSend()
             if (isSupersededOrCancelled()) return@launch
             if (result.isFailure) {
-                val errMsg = result.exceptionOrNull()?.message.orEmpty()
-                if (!isTimeoutOrDispatched(errMsg)) {
+                if (!ErrorDiagnostics.isTimeoutOrDispatchedError(result.exceptionOrNull())) {
                     delay(800L)
                     if (isSupersededOrCancelled()) return@launch
                     result = attemptSend()
@@ -450,7 +456,7 @@ internal fun ChatViewModel.sendMessage(
                 if (isSupersededOrCancelled()) return@onFailure
                 val errMsg = err.message.orEmpty()
                 Log.w("ChatViewModel", "Failed to deliver queued message upstream: $errMsg", err)
-                if (isTimeoutOrDispatched(errMsg)) {
+                if (ErrorDiagnostics.isTimeoutOrDispatchedError(err)) {
                     markQueueItemConfirming(queueClientMsgId)
                     // Server may have received the queued message; reconcile after a short delay without duplicating draft.
                     delay(2000L)
@@ -549,6 +555,7 @@ internal fun ChatViewModel.sendMessage(
         role = "user",
         text = displayText,
         content = displayText,
+        timestamp = com.antigravity.mobile.data.model.MessageTimestampFormatter.isoNow(),
         imageDataList = imageBytesList,
         slashCommands = optSlashMentions,
         clientMessageId = optId
@@ -723,8 +730,7 @@ internal fun ChatViewModel.sendMessage(
                         }
                     }.onFailure { err ->
                         val errMsg = err.message.orEmpty()
-                        val lower = errMsg.lowercase()
-                        val isTimeoutOrDispatched = errMsg.contains("超时") || errMsg.contains("逾時") || errMsg.contains("送达服务器") || errMsg.contains("送達伺服器") || errMsg.contains("タイムアウト") || lower.contains("timed out") || lower.contains("timeout")
+                        val isTimeoutOrDispatched = ErrorDiagnostics.isTimeoutOrDispatchedError(err)
                         if (isTimeoutOrDispatched) {
                             PendingOptimisticSendStore.markConfirming(newCascadeId, optId)
                             setMessageDeliveryStatus(MessageDeliveryStatus.CONFIRMING, deliveryKeysFor(optimisticUserMsg))
@@ -887,8 +893,7 @@ internal fun ChatViewModel.sendMessage(
             }
         }.onFailure { err ->
             val errMsg = err.message.orEmpty()
-            val lower = errMsg.lowercase()
-            val isTimeoutOrDispatched = errMsg.contains("超时") || errMsg.contains("逾時") || errMsg.contains("送达服务器") || errMsg.contains("送達伺服器") || errMsg.contains("タイムアウト") || lower.contains("timed out") || lower.contains("timeout")
+            val isTimeoutOrDispatched = ErrorDiagnostics.isTimeoutOrDispatchedError(err)
             clearPostSendStopGuard()
             if (isTimeoutOrDispatched) {
                 PendingOptimisticSendStore.markConfirming(cascadeId, optId)

@@ -2846,5 +2846,13 @@
   "14 天": "14 gün",
   "30 天": "30 gün",
   "1 GB（默认）": "1 GB (Varsayılan)",
-  "更新未读状态失败": "Okunmadı durumu güncellenemedi"
+  "更新未读状态失败": "Okunmadı durumu güncellenemedi",
+  "与桌面端和网页端共享同一套限额。E2EE 中继链路单文件硬上限 64 MB，局域网直连可按需放宽。": "Masaüstü ve web istemcileriyle aynı sınırlar paylaşılır. E2EE aktarımında dosya başına 64 MB kesin sınır bulunur; yerel ağ (LAN) doğrudan bağlantılarında ihtiyaca göre artırılabilir.",
+  "网页渲染已重置，点击重新加载": "Web görüntüleyici sıfırlandı. Yeniden yüklemek için dokunun",
+  "HTML 文件过大（超过 4 MB），为防止渲染异常请使用外部应用打开或分享。": "HTML dosyası çok büyük (4 MB üzeri). İşleme sorunlarını önlemek için harici bir uygulamada açın veya paylaşın.",
+  "确认发送消息": "Mesaj Göndermeyi Onayla",
+  "嵌入式组件请求向当前会话发送以下消息：": "Bu gömülü bileşen mevcut sohbete şu mesajı göndermek istiyor:",
+  "允许发送": "Göndermeye İzin Ver",
+  "用时 %s": "süre %s",
+  "复制时间": "Saati Kopyala"
 }

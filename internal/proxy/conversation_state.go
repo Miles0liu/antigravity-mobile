@@ -225,7 +225,8 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 		hasRunningSubagents ||
 		swarmWorkingCount > 0
 
-	needsInput := summaryBool(s, "needsInput") || strings.Contains(st, "WAITING")
+	hasWaitingSubagents := summaryBool(s, "hasWaitingSubagents")
+	needsInput := summaryBool(s, "needsInput") || strings.Contains(st, "WAITING") || (hasWaitingSubagents && !interDismissed)
 	if isArchived || (interDismissed && procDismissed && !summaryBool(s, "needsInput")) {
 		needsInput = false
 	}
@@ -263,6 +264,8 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 	actionKind, _ := s["actionKind"].(string)
 	if resolvedStatus != ResolvedStatusAction {
 		actionKind = ""
+	} else if actionKind == "" && hasWaitingSubagents {
+		actionKind = ActionKindApproval
 	}
 
 	// Canonical unread rule:
